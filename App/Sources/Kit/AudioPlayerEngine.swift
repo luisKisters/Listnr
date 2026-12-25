@@ -223,16 +223,15 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
         emit()
     }
 
+    /// Lets go of the book. The sleep timer keeps running for the next one.
     func stop() {
-        stopTicker()
         player?.stop()
         player = nil
         resumeAfterInterruption = false
         isPlaying = false
         position = 0
         duration = 0
-        sleepDeadline = nil
-        sleepArmedMinutes = nil
+        syncTicker()
         emit()
     }
 
@@ -263,7 +262,8 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
     }
 
     private func tick() {
-        if let player { position = player.currentTime }
+        // At the end the player falls back to 0; the finished place must stay.
+        if isPlaying, let player { position = player.currentTime }
         if fireSleepIfDue() { return }
         emit()
     }

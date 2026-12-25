@@ -154,6 +154,31 @@ final class AudioPlayerEngineTests: XCTestCase {
         XCTAssertTrue(engine.isPlaying)
     }
 
+    func testFinishedPlaceStaysWhileTheSleepTimerRuns() async throws {
+        engine.armSleepTimer(minutes: 15)
+        engine.seek(to: 95.5)
+        engine.play()
+        for _ in 0..<100 where engine.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(engine.isPlaying)
+        try await Task.sleep(for: .milliseconds(600))   // two ticks
+        XCTAssertEqual(engine.position, engine.duration)
+    }
+
+    func testStopKeepsTheSleepTimer() {
+        engine.armSleepTimer(minutes: 15)
+        engine.stop()
+        XCTAssertEqual(engine.sleepArmedMinutes, 15)
+    }
+
+    func testNoteDuringACallKeepsTheBookPaused() {
+        let model = AppModel(store: ListnrStore(inMemory: true, seedSamples: true), engine: engine)
+        engine.play()
+        interrupt(.began)
+        model.beginNoteCapture()
+        interrupt(.ended, resume: true)
+        XCTAssertFalse(engine.isPlaying)
+    }
+
     func testPlayWithoutABookStaysPaused() {
         engine.stop()
         engine.play()

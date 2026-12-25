@@ -93,8 +93,6 @@ final class MockEngine: PlayerEngine, ObservableObject {
     func stop() {
         isPlaying = false
         position = 0
-        sleepDeadline = nil
-        sleepArmedMinutes = nil
         emit()
     }
 
