@@ -61,7 +61,11 @@ enum PositionMapper {
         let current = max(0, next - 1)
         guard abs(words[current].start - time) <= 20 else { return nil }
         let start = max(0, current - 3)
-        let text = words[start..<min(start + 40, words.count)].map(\.text).joined(separator: " ")
+        // Forty words take about 16 s. Beyond 40 s lies a gap, and the words
+        // after it stand somewhere else in the book.
+        let text = words[start..<min(start + 40, words.count)]
+            .filter { abs($0.start - time) <= 40 }
+            .map(\.text).joined(separator: " ")
         return String(text.prefix(600))
     }
 

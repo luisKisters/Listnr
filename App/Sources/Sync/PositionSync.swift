@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Which book on the server an audiobook belongs to, and what is still open
 /// between the two.
@@ -108,28 +109,41 @@ final class PositionSync: ObservableObject {
 
     // MARK: connection
 
-    /// Tests first and stores only what works. The links stay when the server
-    /// is the same one, so a new token costs nothing.
-    func connect(address: String, token: String) async -> ReadovaError? {
-        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Takes the short code of the website or a whole token. A token is tested
+    /// first and stored only when it works. The links stay when the server is
+    /// the same one, so connecting again costs nothing.
+    func connect(address: String, credential: String) async -> ReadovaError? {
+        let typed = credential.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let base = ReadovaClient.address(from: address) else { return .address }
-        guard !token.isEmpty else { return .token }
-        let fresh = ReadovaClient(base: base, token: token, timeout: timeout)
         do {
-            let listing = try await fresh.list()
-            if state.server != base { state = State() }
-            state.server = base
-            keychain.write(token)
-            client = fresh
-            blockedUntil = nil
-            status = .ready
-            take(listing)
-            save()
+            if typed.lowercased().hasPrefix("rdv_") {
+                let fresh = ReadovaClient(base: base, token: typed, timeout: timeout)
+                _ = try await fresh.list()
+                adopt(fresh)
+            } else if let code = ReadovaClient.code(from: typed) {
+                let token = try await ReadovaClient.pair(
+                    code: code, device: UIDevice.current.name, base: base, timeout: timeout)
+                // The code is used up now, so the token is kept whatever
+                // happens to the first sync.
+                adopt(ReadovaClient(base: base, token: token, timeout: timeout))
+            } else {
+                return .credential
+            }
         } catch {
             return error as? ReadovaError ?? .unreachable
         }
         await syncNow()
         return nil
+    }
+
+    private func adopt(_ fresh: ReadovaClient) {
+        if state.server != fresh.base { state = State() }
+        state.server = fresh.base
+        keychain.write(fresh.token)
+        client = fresh
+        blockedUntil = nil
+        status = .ready
+        save()
     }
 
     /// Nil when everything works.
@@ -435,6 +449,9 @@ final class PositionSync: ObservableObject {
             }
             if reply.applied {
                 state.links[bookID]?.seen = max(link.seen ?? 0, ts)
+                if let other = reply.other {
+                    state.links[bookID]?.offer = .init(position: other, bothMoved: true)
+                }
             } else if let newer = reply.position {
                 consider(newer, for: bookID)
             }

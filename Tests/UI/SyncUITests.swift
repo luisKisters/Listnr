@@ -70,11 +70,17 @@ final class SyncUITests: XCTestCase {
         let app = launch(connected: false)
         app.buttons["Reading sync"].tap()
         fill(app.textFields["Server address"], mock.address)
-        fill(app.textFields["Token"], "rdv_wrong")
+        fill(app.textFields["Code"], "rdv_wrong")
         app.buttons["Connect"].tap()
         XCTAssertTrue(text(app, containing: "The token is wrong or was removed").waitForExistence(timeout: 8))
 
-        fill(app.textFields["Token"], String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + mock.token)
+        let erase = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12)
+        fill(app.textFields["Code"], erase + "AAAA-AAAA")
+        app.buttons["Connect"].tap()
+        XCTAssertTrue(text(app, containing: "This code is wrong or older").waitForExistence(timeout: 8))
+
+        mock.offer(code: "K7QM-4XRD")
+        fill(app.textFields["Code"], erase + "k7qm 4xrd")
         app.buttons["Connect"].tap()
         XCTAssertTrue(text(app, containing: "Last sync just now").waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Project Hail Mary, Matched: Project Hail Mary: A Novel"].exists)
@@ -88,7 +94,7 @@ final class SyncUITests: XCTestCase {
         mock.tokenIsValid = false
         app.buttons["Sync now"].tap()
         XCTAssertTrue(text(app, containing: "The token is wrong or was removed").waitForExistence(timeout: 8))
-        XCTAssertTrue(app.textFields["Token"].exists, "a refused token can be replaced in place")
+        XCTAssertTrue(app.textFields["Code"].exists, "a refused token can be replaced in place")
 
         app.buttons["Disconnect"].tap()
         XCTAssertTrue(text(app, containing: "a server you run yourself").waitForExistence(timeout: 6))
@@ -194,57 +200,5 @@ final class SyncUITests: XCTestCase {
         mock.read(12, fraction: 1)
         app.activate()
         XCTAssertTrue(app.staticTexts["Your Kindle finished this book"].waitForExistence(timeout: 10))
-    }
-
-    // MARK: the film
-
-    /// Not a test: the slow walk that `scripts/walkthrough.sh` records.
-    func testWalkthrough() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["LISTNR_WALKTHROUGH"] == "1", "only for the film")
-        mock.read(12, fraction: 0.51, ago: 700, text: page)
-        mock.read(7, fraction: 0.63, ago: 90_000, chapter: ["index": 7, "count": 40, "title": "Die Tiefsee", "fraction": 0.4])
-        let app = launch(connected: false)
-        XCTAssertTrue(app.buttons["Reading sync"].waitForExistence(timeout: 10))
-        sleep(2)
-        app.buttons["Reading sync"].tap()
-        sleep(1)
-        fill(app.textFields["Server address"], mock.address)
-        fill(app.textFields["Token"], mock.token)
-        app.buttons["Connect"].tap()
-        XCTAssertTrue(text(app, containing: "Last sync").waitForExistence(timeout: 8))
-        sleep(4)
-        // By hand: a German audiobook and its English e-book.
-        app.buttons["Der Schwarm, No e-book chosen"].tap()
-        sleep(2)
-        fill(app.textFields["Search your e-books"], "swarm")
-        sleep(2)
-        button(app, startingWith: "The Swarm by Frank").tap()
-        sleep(3)
-        app.swipeDown(velocity: .fast)
-        sleep(3)
-        // The Kindle is further on: go there, and come back.
-        button(app, startingWith: "Project Hail Mary by").tap()
-        XCTAssertTrue(app.buttons["Jump there"].waitForExistence(timeout: 8))
-        sleep(4)
-        app.buttons["Jump there"].tap()
-        sleep(4)
-        app.buttons["Back"].tap()
-        sleep(3)
-        // A likely e-book is a question.
-        app.tabBars.firstMatch.buttons["Library"].tap()
-        sleep(1)
-        button(app, startingWith: "Piranesi by").tap()
-        XCTAssertTrue(app.buttons["Yes"].waitForExistence(timeout: 8))
-        sleep(3)
-        app.buttons["Yes"].tap()
-        sleep(2)
-        // The translation has other words, so the chapter leads the way.
-        app.tabBars.firstMatch.buttons["Library"].tap()
-        sleep(1)
-        button(app, startingWith: "Der Schwarm by").tap()
-        XCTAssertTrue(app.buttons["Jump there"].waitForExistence(timeout: 8))
-        sleep(4)
-        app.buttons["Jump there"].tap()
-        sleep(4)
     }
 }

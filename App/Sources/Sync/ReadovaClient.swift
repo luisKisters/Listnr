@@ -49,6 +49,10 @@ enum ReadovaError: Error, Equatable {
     case address, offline, unreachable, slow, needsHTTPS, certificate
     case redirect(String)
     case notReadova, token, kind, bookGone, clock
+    /// Neither a code nor a token was typed.
+    case credential
+    case code
+    case tooManyCodes(retryAfter: Int)
     case busy(retryAfter: Int)
     case server
     case refused(String)
@@ -78,9 +82,15 @@ enum ReadovaError: Error, Equatable {
         case .notReadova:
             return "Something answered, but it is not a Readova server. Check the address."
         case .token:
-            return "The token is wrong or was removed. Create a new one in Readova under Settings, Devices."
+            return "The token is wrong or was removed. Make a new code in Readova under Settings, Devices."
         case .kind:
-            return "This token is for another kind of device. Create one for an app."
+            return "This token is for another kind of device. Make a code for Listnr."
+        case .credential:
+            return "That is not a code from Readova. It has 8 letters and digits, like K7QM-4XRD."
+        case .code:
+            return "This code is wrong or older than 10 minutes. Make a new one in Readova."
+        case .tooManyCodes(let seconds):
+            return "Too many wrong codes. Wait \((seconds + 59) / 60) min, then make a new one."
         case .bookGone:
             return "This book is no longer on the server."
         case .clock:
@@ -107,6 +117,9 @@ struct ReadovaClient: Sendable {
     struct WriteReply: Codable, Sendable {
         var applied: Bool
         var position: RemotePosition?
+        /// Another device wrote between our reading and our writing: the place
+        /// this write has replaced.
+        var other: RemotePosition?
     }
 
     let base: URL
@@ -147,7 +160,7 @@ struct ReadovaClient: Sendable {
         }
         var request = request("api/v1/positions")
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        let (data, response) = try await send(request)
+        let (data, response) = try await Self.send(request)
         let newTag = response.value(forHTTPHeaderField: "ETag")
         if response.statusCode == 304 {
             let date = response.value(forHTTPHeaderField: "Date").flatMap(Self.httpDate)
@@ -165,8 +178,35 @@ struct ReadovaClient: Sendable {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         request.httpBody = try? encoder.encode(write)
-        let (data, _) = try await send(request)
+        let (data, _) = try await Self.send(request)
         return try Self.decode(WriteReply.self, from: data)
+    }
+
+    // MARK: pairing
+
+    /// "k7qm 4xrd" as "K7QM4XRD"; nil when it cannot be a code.
+    static func code(from typed: String) -> String? {
+        let code = typed.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return code.count == 8 ? code : nil
+    }
+
+    /// Trades the short code for this phone's own token. A code works once.
+    static func pair(
+        code: String, device: String, base: URL, timeout: TimeInterval = 15
+    ) async throws -> String {
+        struct Reply: Decodable { var token: String }
+        var request = URLRequest(
+            url: base.appendingPathComponent("api/v1/pair"),
+            cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONEncoder().encode(["code": code, "device": device])
+        do {
+            let (data, _) = try await send(request)
+            return try decode(Reply.self, from: data).token
+        } catch ReadovaError.busy(let seconds) {
+            throw ReadovaError.tooManyCodes(retryAfter: seconds)
+        }
     }
 
     // MARK: plumbing
@@ -192,11 +232,11 @@ struct ReadovaClient: Sendable {
         return request
     }
 
-    private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await Self.session.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch let error as URLError {
             throw Self.error(for: error)
         }
@@ -233,7 +273,7 @@ struct ReadovaClient: Sendable {
             return target?.host.map { .redirect($0) } ?? .notReadova
         case 401: return .token
         case 403: return body?.code == "kind" ? .kind : .notReadova
-        case 404: return body?.code == "book" ? .bookGone : .notReadova
+        case 404: return body?.code == "book" ? .bookGone : body?.code == "code" ? .code : .notReadova
         case 429:
             let seconds = response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init) ?? 60
             return .busy(retryAfter: min(max(seconds, 1), 3600))

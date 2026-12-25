@@ -82,7 +82,7 @@ final class PositionSyncTests: XCTestCase {
         listen(store, id, to: position)
         let sync = makeSync(store)
         sync.open(id)
-        let problem = await sync.connect(address: mock.address, token: mock.token)
+        let problem = await sync.connect(address: mock.address, credential: mock.token)
         XCTAssertNil(problem)
         XCTAssertEqual(sync.state.links[id]?.remoteID, 7)
         XCTAssertNil(sync.offer(for: id))
@@ -95,7 +95,7 @@ final class PositionSyncTests: XCTestCase {
 
     func testAWrongTokenStoresNothing() async {
         let sync = makeSync(makeStore())
-        let problem = await sync.connect(address: mock.address, token: "rdv_wrong")
+        let problem = await sync.connect(address: mock.address, credential: "rdv_wrong")
         XCTAssertEqual(problem, .token)
         XCTAssertFalse(sync.isConnected)
         XCTAssertNil(keychain.read())
@@ -139,19 +139,67 @@ final class PositionSyncTests: XCTestCase {
         ]
         for (failure, expected) in table {
             mock.failure = failure
-            let problem = await sync.connect(address: mock.address, token: mock.token)
+            let problem = await sync.connect(address: mock.address, credential: mock.token)
             XCTAssertEqual(problem, expected, "\(failure)")
         }
         mock.failure = nil
         mock.stop()
-        let gone = await sync.connect(address: mock.address, token: mock.token)
+        let gone = await sync.connect(address: mock.address, credential: mock.token)
         XCTAssertEqual(gone, .unreachable)
-        let plain = await sync.connect(address: "http://readova.example.com", token: "x")
+        let plain = await sync.connect(address: "http://readova.example.com", credential: "rdv_x")
         XCTAssertEqual(plain, .needsHTTPS, "no token leaves over plain http")
-        let nonsense = await sync.connect(address: "hm", token: "x")
+        let nonsense = await sync.connect(address: "hm", credential: "rdv_x")
         XCTAssertEqual(nonsense, .address)
         let messages = Set(table.map(\.1.message))
         XCTAssertGreaterThanOrEqual(messages.count, 7)
+    }
+
+    func testACodeInAnySpellingBecomesAToken() async {
+        for typed in ["K7QM-4XRD", " k7qm4xrd ", "K7QM 4XRD", "k7qm–4xrd\n"] {
+            mock.offer(code: "K7QM-4XRD")
+            let sync = makeSync(makeStore())
+            let problem = await sync.connect(address: mock.address, credential: typed)
+            XCTAssertNil(problem, typed)
+            XCTAssertEqual(keychain.read(), mock.token, typed)
+            XCTAssertEqual(sync.status, .ready)
+            sync.disconnect()
+        }
+        XCTAssertEqual(mock.requests.first?.body["code"] as? String, "K7QM4XRD")
+        XCTAssertFalse((mock.requests.first?.body["device"] as? String ?? "").isEmpty)
+    }
+
+    func testCodesThatDoNotWork() async {
+        let sync = makeSync(makeStore())
+        for typed in ["", "K7QM", "K7QM-4XRD-9", "hello world"] {
+            let problem = await sync.connect(address: mock.address, credential: typed)
+            XCTAssertEqual(problem, .credential, typed)
+        }
+        XCTAssertTrue(mock.requests.isEmpty, "a typing mistake costs no try")
+        let wrong = await sync.connect(address: mock.address, credential: "AAAA-AAAA")
+        XCTAssertEqual(wrong, .code)
+        mock.failure = .status(429, code: "rate", retryAfter: 1800)
+        let blocked = await sync.connect(address: mock.address, credential: "AAAA-AAAA")
+        XCTAssertEqual(blocked, .tooManyCodes(retryAfter: 1800))
+        XCTAssertTrue(blocked?.message.contains("30 min") == true)
+        mock.failure = .status(404, code: "nothing")
+        let old = await sync.connect(address: mock.address, credential: "AAAA-AAAA")
+        XCTAssertEqual(old, .notReadova, "a server without pairing is not a wrong code")
+        XCTAssertFalse(sync.isConnected)
+        XCTAssertNil(keychain.read())
+    }
+
+    /// The code is gone after one use, so its token must outlive a bad moment.
+    func testATokenFromACodeIsKeptWhenTheFirstSyncFails() async {
+        mock.offer(code: "K7QM-4XRD")
+        mock.listFailure = .status(503, code: "database")
+        let sync = makeSync(makeStore())
+        let problem = await sync.connect(address: mock.address, credential: "K7QM-4XRD")
+        XCTAssertNil(problem)
+        XCTAssertEqual(keychain.read(), mock.token)
+        XCTAssertEqual(sync.status, .failed(.server))
+        mock.listFailure = nil
+        await sync.syncNow()
+        XCTAssertEqual(sync.status, .ready)
     }
 
     // MARK: who is newer
@@ -244,12 +292,29 @@ final class PositionSyncTests: XCTestCase {
         XCTAssertEqual(position(store, id), 300)
     }
 
+    /// The reader wrote after our GET, and our own later place replaced it: the
+    /// server hands the replaced place back in `other`.
+    func testAPlaceReplacedDuringTheWriteIsStillOffered() async throws {
+        let (store, sync, id) = await settled(at: 100)
+        listen(store, id, to: 300, ago: 60)
+        mock.beforeWrite = { [mock] in mock!.read(7, fraction: 0.8, ago: 120) }
+        await sync.syncNow()
+        mock.beforeWrite = nil
+        XCTAssertEqual(mock.position(of: 7)?["source"] as? String, "app", "the newest place won")
+        let open = try XCTUnwrap(sync.offer(for: id))
+        XCTAssertEqual(open.offer.position.fraction, 0.8)
+        XCTAssertTrue(open.offer.bothMoved)
+        sync.accepted(id, from: 300, to: 800)
+        await sync.syncNow()
+        XCTAssertEqual(mock.position(of: 7)?["fraction"] as? Double, 0.8, "going there reaches the reader")
+    }
+
     /// Positions from before the update have no time; none may be invented.
     func testAPlaceWithoutATimeIsNeverSent() async {
         let store = makeStore(samples: true)
         mock.add(id: 1, "Project Hail Mary", ["Andy Weir"])
         let sync = makeSync(store)
-        _ = await sync.connect(address: mock.address, token: mock.token)
+        _ = await sync.connect(address: mock.address, credential: mock.token)
         XCTAssertEqual(sync.state.links.count, 1)
         XCTAssertTrue(mock.writes.isEmpty)
     }
@@ -262,7 +327,7 @@ final class PositionSyncTests: XCTestCase {
         listen(store, id, to: 700)
         let sync = makeSync(store)
         sync.open(id)
-        _ = await sync.connect(address: mock.address, token: mock.token)
+        _ = await sync.connect(address: mock.address, credential: mock.token)
         XCTAssertNil(sync.offer(for: id))
         XCTAssertEqual(mock.position(of: 7)?["fraction"] as? Double, 0.7)
     }
@@ -287,7 +352,7 @@ final class PositionSyncTests: XCTestCase {
             id = add("Piranesi", to: store)
             mock.add(id: 7, "Piranesi", ["Susanna Clarke"])
             let sync = makeSync(store)
-            _ = await sync.connect(address: mock.address, token: mock.token)
+            _ = await sync.connect(address: mock.address, credential: mock.token)
             mock.stop()
             listen(store, id, to: 200)
             await sync.syncNow()
@@ -348,7 +413,7 @@ final class PositionSyncTests: XCTestCase {
         await sync.syncNow()
         XCTAssertEqual(sync.status, .failed(.token))
         mock.tokenIsValid = true
-        let problem = await sync.connect(address: mock.address, token: mock.token)
+        let problem = await sync.connect(address: mock.address, credential: mock.token)
         XCTAssertNil(problem)
         XCTAssertEqual(sync.state.links[id]?.remoteID, 7, "a new token keeps the links")
         XCTAssertEqual(mock.position(of: 7)?["fraction"] as? Double, 0.64)
@@ -415,7 +480,7 @@ final class PositionSyncTests: XCTestCase {
         let (a, b) = (add("Piranesi", to: store), add("Piranesi (Unabridged)", to: store))
         mock.add(id: 7, "Piranesi", ["Susanna Clarke"])
         let sync = makeSync(store)
-        _ = await sync.connect(address: mock.address, token: mock.token)
+        _ = await sync.connect(address: mock.address, credential: mock.token)
         XCTAssertTrue(sync.state.links.isEmpty)
         XCTAssertEqual(sync.suggestions[a]?.id, 7)
         XCTAssertEqual(sync.suggestions[b]?.id, 7)
@@ -437,7 +502,7 @@ final class PositionSyncTests: XCTestCase {
         let id = add("Piranesi", to: store)
         mock.add(id: 1, "The Martian", ["Andy Weir"])
         let sync = makeSync(store)
-        _ = await sync.connect(address: mock.address, token: mock.token)
+        _ = await sync.connect(address: mock.address, credential: mock.token)
         sync.link(id, to: sync.state.books[0])
         mock.add(id: 7, "Piranesi", ["Susanna Clarke"])
         await sync.syncNow()
@@ -481,7 +546,7 @@ final class PositionSyncTests: XCTestCase {
         let second = MockReadova()
         try second.start()
         defer { second.stop() }
-        _ = await sync.connect(address: second.address, token: second.token)
+        _ = await sync.connect(address: second.address, credential: second.token)
         XCTAssertNil(sync.state.links[id], "book 7 is another book over there")
     }
 
@@ -521,7 +586,7 @@ final class PositionSyncTests: XCTestCase {
         mock.add(id: 2, "Der Schwarm", ["Frank Schätzing"])
         let sync = makeSync(store)
         let model = AppModel(store: store, engine: MockEngine(), sync: sync)
-        _ = await sync.connect(address: mock.address, token: mock.token)
+        _ = await sync.connect(address: mock.address, credential: mock.token)
         return (model, sync, model.currentBookID!)
     }
 

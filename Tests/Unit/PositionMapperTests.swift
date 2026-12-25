@@ -173,6 +173,12 @@ final class PositionMapperTests: XCTestCase {
         XCTAssertLessThanOrEqual(PositionMapper.spokenText(at: 200, words: words)?.count ?? 0, 600)
     }
 
+    func testSpokenTextNeverCrossesAGap() {
+        let gap = words.map { TranscriptWord(text: $0.text, start: $0.start + ($0.start >= 50 ? 100 : 0)) }
+        let text = PositionMapper.spokenText(at: 49, words: gap)?.split(separator: " ").map(String.init)
+        XCTAssertEqual(text, words[95..<100].map(\.text))
+    }
+
     func testABookWithoutChaptersSendsNone() {
         let sent = PositionMapper.write(position: 700, chapters: [], duration: 500, words: [], ts: 1, baseTs: nil)
         XCTAssertNil(sent.chapter)

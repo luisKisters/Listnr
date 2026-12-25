@@ -7,7 +7,7 @@ struct SyncSheetView: View {
     @EnvironmentObject private var sync: PositionSync
 
     @State private var address = ""
-    @State private var token = ""
+    @State private var credential = ""
     @State private var working = false
     @State private var problem: ReadovaError?
     @State private var tested: String?
@@ -62,18 +62,20 @@ struct SyncSheetView: View {
                     .textContentType(.URL)
                     .accessibilityLabel("Server address")
             }
-            field("Token") {
-                // Not a SecureField: iOS would offer to save the token as a password.
-                TextField("rdv_…", text: $token)
-                    .accessibilityLabel("Token")
+            field("Code") {
+                // Not a SecureField: iOS would offer to save it as a password.
+                TextField("K7QM-4XRD", text: $credential)
+                    .accessibilityLabel("Code")
             }
-            Text("You get the token in Readova under Settings, Devices, Add.")
+            Text("Readova shows the code under Settings, Devices, Add. It works for 10 minutes. "
+                + "A whole token works too.")
                 .font(.system(size: Theme.tXS))
                 .foregroundColor(Theme.ink3)
+                .fixedSize(horizontal: false, vertical: true)
             if let problem { line(problem.message, color: Theme.ink) }
             FillButton(
                 label: working ? "Connecting" : "Connect", fraction: nil, done: false,
-                disabled: working || address.isEmpty || token.isEmpty, action: connect)
+                disabled: working || address.isEmpty || credential.isEmpty, action: connect)
                 .accessibilityLabel("Connect")
                 .padding(.top, Theme.s2)
         }
@@ -98,10 +100,10 @@ struct SyncSheetView: View {
         working = true
         problem = nil
         Task {
-            problem = await sync.connect(address: address, token: token)
+            problem = await sync.connect(address: address, credential: credential)
             working = false
             if problem == nil {
-                token = ""
+                credential = ""
                 address = sync.state.server?.absoluteString ?? address
             }
         }

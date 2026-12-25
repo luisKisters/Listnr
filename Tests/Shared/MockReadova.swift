@@ -29,9 +29,11 @@ final class MockReadova: @unchecked Sendable {
     private var _requests: [Request] = []
     private var _failure: Failure?
     private var _writeFailure: Failure?
+    private var _listFailure: Failure?
     private var _delay: TimeInterval = 0
     private var _clock: () -> Date = Date.init
     private var _tokenIsValid = true
+    private var _codes: Set<String> = []
     private var _beforeWrite: (() -> Void)?
     private(set) var port: UInt16 = 0
 
@@ -56,6 +58,11 @@ final class MockReadova: @unchecked Sendable {
         get { locked { _writeFailure } }
         set { locked { _writeFailure = newValue } }
     }
+    /// Fails only the GET, so pairing still works.
+    var listFailure: Failure? {
+        get { locked { _listFailure } }
+        set { locked { _listFailure = newValue } }
+    }
     var delay: TimeInterval {
         get { locked { _delay } }
         set { locked { _delay = newValue } }
@@ -76,6 +83,9 @@ final class MockReadova: @unchecked Sendable {
     var requests: [Request] { locked { _requests } }
     var writes: [Request] { requests.filter { $0.method == "PUT" } }
     func forgetRequests() { locked { _requests = [] } }
+
+    /// A code that works once, as the website shows it.
+    func offer(code: String) { locked { _ = _codes.insert(code.filter { $0 != "-" }) } }
 
     // MARK: books
 
@@ -179,7 +189,7 @@ final class MockReadova: @unchecked Sendable {
         let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
         let reply: Reply? = locked {
             let reply: Reply?
-            if let failure = _failure ?? (method == "PUT" ? _writeFailure : nil) {
+            if let failure = _failure ?? (method == "PUT" ? _writeFailure : method == "GET" ? _listFailure : nil) {
                 reply = fail(failure)
             } else {
                 if method == "PUT" { _beforeWrite?() }
@@ -220,6 +230,11 @@ final class MockReadova: @unchecked Sendable {
     }
 
     private func route(_ method: String, _ path: String, _ head: [String], _ json: [String: Any]) -> Reply {
+        if method == "POST", path == "/api/v1/pair" {
+            let code = (json["code"] as? String ?? "").uppercased().filter { $0.isLetter || $0.isNumber }
+            guard _codes.remove(code) != nil else { return error(404, "code") }
+            return reply(200, ["token": token, "name": json["device"] as? String ?? "Kindle"])
+        }
         guard _tokenIsValid, Self.header("authorization", in: head) == "Bearer \(token)"
         else { return error(401, "token") }
         let now = Int(_clock().timeIntervalSince1970)
@@ -236,7 +251,10 @@ final class MockReadova: @unchecked Sendable {
         let heldTs = held?["ts"] as? Int ?? 0
         let isOwn = held?["source"] as? String == "app"
         var answer: [String: Any] = ["applied": ts > heldTs || (ts == heldTs && isOwn)]
-        if let base = json["base_ts"] as? Int, heldTs > base, !isOwn { answer["conflict"] = true }
+        if let base = json["base_ts"] as? Int, heldTs > base, !isOwn {
+            answer["conflict"] = true
+            answer["other"] = held
+        }
         if ts > heldTs {
             let position: [String: Any] = [
                 "ts": ts, "saved_at": now, "source": "app", "device": "Listnr on iPhone",

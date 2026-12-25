@@ -19,8 +19,21 @@ with `FakeTranscriber`, which emits fixed words per window. `-model ready|missin
 pins the Transcription screen's model job, and `-transcribed` starts with a finished transcript.
 
 `-readova <address> <token>` starts connected to a server, `-synctranscript` gives "Project Hail
-Mary" an English transcript (`SyncFixture`). `scripts/walkthrough.sh <derivedDataPath>` films the
-whole sync into `artifacts/readova-sync/`; its test `testWalkthrough` is skipped otherwise.
+Mary" an English transcript (`SyncFixture`). `-publicdomain` swaps the
+sample library for four public domain titles a Readova demo server has.
+
+`LiveReadovaTests` (client) and `LiveReadovaUITests` (the whole way through the app) talk to a real
+Readova server with demo data and are skipped without these variables. Use a server without real
+reading data: the UI test overwrites the place of "Walden".
+
+```bash
+TEST_RUNNER_LISTNR_READOVA_URL=http://… TEST_RUNNER_LISTNR_READOVA_TOKEN=rdv_… \
+TEST_RUNNER_LISTNR_READOVA_CODE=… \
+  xcodebuild test … -only-testing:ListnrTests/LiveReadovaTests -only-testing:ListnrUITests/LiveReadovaUITests
+```
+
+`scripts/walkthrough.sh <derivedDataPath>` films that UI test into `artifacts/readova-sync/`; it
+takes the same three variables (the code is optional for the tests and works once) without the `TEST_RUNNER_` prefix. Never commit their values.
 
 If package resolution hangs without output, a hidden keychain dialog is waiting: add
 `-packageAuthorizationProvider netrc` to `xcodebuild`.

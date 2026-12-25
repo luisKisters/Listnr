@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Films the reading sync: runs SyncUITests/testWalkthrough against the mock
-# server and records the simulator into artifacts/readova-sync/walkthrough.mp4.
+# Films the reading sync: runs LiveReadovaUITests against a Readova demo server
+# and records the simulator into artifacts/readova-sync/walkthrough.mp4.
 # Needs a finished `xcodebuild build-for-testing`; pass its -derivedDataPath.
+# LISTNR_READOVA_URL, LISTNR_READOVA_TOKEN and LISTNR_READOVA_CODE come from
+# the environment and belong into no file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 DERIVED="${1:?usage: scripts/walkthrough.sh <derivedDataPath>}"
+: "${LISTNR_READOVA_URL:?}" "${LISTNR_READOVA_TOKEN:?}" "${LISTNR_READOVA_CODE:?}"
 OUT=artifacts/readova-sync
 RAW="$(mktemp -d)/raw.mp4"
 mkdir -p "$OUT"
@@ -17,10 +20,12 @@ xcrun simctl status_bar "$DEST_ID" override --time "9:41" --batteryState charged
 
 xcrun simctl io "$DEST_ID" recordVideo --codec h264 --force "$RAW" &
 RECORDER=$!
-TEST_RUNNER_LISTNR_WALKTHROUGH=1 xcodebuild test-without-building \
+TEST_RUNNER_LISTNR_FILM=1 TEST_RUNNER_LISTNR_READOVA_URL="$LISTNR_READOVA_URL" \
+TEST_RUNNER_LISTNR_READOVA_TOKEN="$LISTNR_READOVA_TOKEN" \
+TEST_RUNNER_LISTNR_READOVA_CODE="$LISTNR_READOVA_CODE" xcodebuild test-without-building \
   -project Listnr.xcodeproj -scheme Listnr -destination "id=$DEST_ID" \
   -derivedDataPath "$DERIVED" -packageAuthorizationProvider netrc -parallel-testing-enabled NO \
-  -only-testing:ListnrUITests/SyncUITests/testWalkthrough > /tmp/listnr-walkthrough.log 2>&1 && RESULT=0 || RESULT=$?
+  -only-testing:ListnrUITests/LiveReadovaUITests > /tmp/listnr-walkthrough.log 2>&1 && RESULT=0 || RESULT=$?
 kill -INT "$RECORDER"
 wait "$RECORDER" || true
 xcrun simctl status_bar "$DEST_ID" clear

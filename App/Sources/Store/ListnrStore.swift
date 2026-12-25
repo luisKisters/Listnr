@@ -529,7 +529,7 @@ final class ListnrStore: ObservableObject {
             return out
         }
 
-        let seeds: [Seed] = [
+        var seeds: [Seed] = [
             Seed(title: "Project Hail Mary", author: "Andy Weir", narrator: "Ray Porter",
                  fixture: "alpha", duration: 96, position: 40, speed: 1, ebook: false,
                  pages: 476, page: 0,
@@ -567,6 +567,29 @@ final class ListnrStore: ObservableObject {
                  fixture: nil, duration: 0, position: 0, speed: 1, ebook: true,
                  pages: 272, page: 148, chapters: []),
         ]
+
+        // Books a Readova demo server has too, for the film and the live test.
+        if ProcessInfo.processInfo.arguments.contains("-publicdomain") {
+            func audiobook(
+                _ title: String, _ author: String, at position: Double, _ list: [(String, Double)]
+            ) -> Seed {
+                Seed(title: title, author: author, narrator: nil, fixture: "bravo", duration: 120,
+                     position: position, speed: 1, ebook: false, pages: 0, page: 0, chapters: chapters(list))
+            }
+            seeds = [
+                audiobook("Walden", "Henry David Thoreau", at: 10, [
+                    ("Opening Credits", 2), ("Economy", 20), ("Where I Lived, and What I Lived For", 8),
+                    ("Reading", 4), ("Sounds", 7), ("Solitude", 4), ("Visitors", 5), ("The Bean-Field", 5),
+                    ("The Village", 2), ("The Ponds", 10), ("Baker Farm", 3), ("Higher Laws", 4),
+                    ("Brute Neighbors", 4), ("House-Warming", 5),
+                    ("Former Inhabitants; and Winter Visitors", 8), ("Winter Animals", 4),
+                    ("The Pond in Winter", 7), ("Spring", 9), ("Conclusion", 9),
+                ]),
+                audiobook("Dracula (Ungekürzt)", "Stoker, Bram", at: 30, [("Kapitel 1", 60), ("Kapitel 2", 60)]),
+                audiobook("Stolz und Vorurteil", "Jane Austen", at: 0, [("Kapitel 1", 50), ("Kapitel 2", 70)]),
+                audiobook("The Time Machine", "", at: 0, []),
+            ]
+        }
 
         var seeded: [Book] = []
         for s in seeds {
