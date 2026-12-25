@@ -596,7 +596,8 @@ final class AppModel: ObservableObject {
     func beginNoteCapture() {
         noteCaptureActive = true
         resumeAfterNote = engine.isPlaying
-        if engine.isPlaying { engine.pause() }
+        // Also when a call has paused the book: it must not start under the sheet.
+        engine.pause()
     }
 
     func saveNote(text: String) {
