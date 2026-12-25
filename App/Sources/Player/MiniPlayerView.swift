@@ -93,7 +93,7 @@ struct MiniPlayerView: View {
 
     private var forwardKey: some View {
         Button {
-            model.engine.skipForward(30)
+            model.seek(to: model.position + 30)
         } label: {
             Image(systemName: "goforward.30")
                 .font(.system(size: glyph, weight: .medium))
