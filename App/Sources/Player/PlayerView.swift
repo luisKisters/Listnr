@@ -165,7 +165,7 @@ struct PlayerView: View {
             if open {
                 ChaptersWheelView(
                     book: book,
-                    position: model.engine.position,
+                    position: model.position,
                     onSelect: { chapter in
                         model.selectChapter(chapter)
                         withAnimation(.easeInOut(duration: 0.22)) { showChapters = false }
@@ -284,14 +284,14 @@ struct PlayerView: View {
         VStack(spacing: 2) {
             ScrubberView(
                 duration: book.duration,
-                position: model.engine.position
+                position: model.position
             ) { target in
                 model.engine.seek(to: target)
             }
             HStack(spacing: Theme.s2) {
-                Text(Fmt.hms(model.engine.position))
+                Text(Fmt.hms(model.position))
                 Spacer(minLength: 0)
-                Text("−" + Fmt.hms(book.duration - model.engine.position))
+                Text("−" + Fmt.hms(book.duration - model.position))
             }
             .font(.system(size: 11.5))
             .foregroundColor(Theme.ink3)

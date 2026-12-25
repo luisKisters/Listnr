@@ -43,7 +43,7 @@ struct NoteSheetView: View {
             Image(systemName: "pause.fill")
                 .font(.system(size: 11))
                 .foregroundColor(Theme.ink3)
-            Text(Fmt.hms(model.engine.position))
+            Text(Fmt.hms(model.position))
                 .font(.system(size: Theme.tSM, weight: .semibold))
                 .monospacedDigit()
                 .foregroundColor(Theme.ink)

@@ -43,6 +43,8 @@ final class AppModel: ObservableObject {
     /// The security scope of the folder the loaded book lives in. Held for the
     /// life of the loaded book (plan risk 5), never only for the scan.
     private var folderAccess: FolderSource.Access?
+    private let isLocal: (URL) -> Bool
+    private var downloadWait: Task<Void, Never>?
     /// Lock-screen artwork of the loaded book, rendered once and kept in
     /// memory — never written to disk (plan amendment 2).
     private var artwork: UIImage?
@@ -68,9 +70,11 @@ final class AppModel: ObservableObject {
 
     init(
         store: ListnrStore, engine: (any PlayerEngine)? = nil,
-        modelCache: AsrModelCache = .onDisk(), sync: PositionSync? = nil
+        modelCache: AsrModelCache = .onDisk(), sync: PositionSync? = nil,
+        isLocal: @escaping (URL) -> Bool = AppModel.ensureLocal
     ) {
         self.store = store
+        self.isLocal = isLocal
         self.sync = sync ?? PositionSync(store: store)
         self.engine = engine ?? Self.makeEngine()
         self.modelCache = modelCache
@@ -147,10 +151,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The book at the place the engine is at, so the chapter follows the audio;
+    /// the store only hears about it now and then.
     var currentBook: Book? {
-        guard let id = currentBookID else { return nil }
-        return store.books.first { $0.id == id }
+        guard var book = store.books.first(where: { $0.id == currentBookID }) else { return nil }
+        if book.id == loadedBookID { book.position = engine.position }
+        return book
     }
+
+    /// Where the current book stands, also while its file is not loaded.
+    var position: TimeInterval { currentBook?.position ?? 0 }
 
     // MARK: opening books
 
@@ -181,7 +191,7 @@ final class AppModel: ObservableObject {
     }
 
     private func openInPlayer(_ book: Book) {
-        if book.id != currentBookID {
+        if book.id != currentBookID || loadedBookID == nil {
             persistPosition()
             currentBookID = book.id
             loadCurrentBook(into: engine)
@@ -194,11 +204,14 @@ final class AppModel: ObservableObject {
     /// Loads a book and holds everything that book needs for its whole life:
     /// the folder's security scope and its lock-screen artwork.
     private func loadCurrentBook(into target: (any PlayerEngine)?) {
+        downloadWait?.cancel()
         releaseFolderAccess()
         playbackNotice = nil
         artwork = nil
         artworkBookID = nil
         loadedBookID = nil
+        // A book that did not load must not leave the old one playing under its name.
+        defer { if loadedBookID == nil { target?.stop() } }
         guard let book = currentBook, book.hasAudio, !book.isMissing,
               let url = book.audioURL else { return }
 
@@ -216,9 +229,15 @@ final class AppModel: ObservableObject {
         }
 
         // Plan risk 4: AVAudioPlayer wants the whole file locally.
-        guard Self.ensureLocal(url) else {
+        guard isLocal(url) else {
             playbackNotice = "Downloading from iCloud — this book plays once the file is local."
-            releaseFolderAccess()
+            downloadWait = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard let self, !Task.isCancelled else { return }
+                    if self.isLocal(url) { return self.loadCurrentBook(into: self.engine) }
+                }
+            }
             return
         }
 
@@ -241,6 +260,8 @@ final class AppModel: ObservableObject {
     /// True when the file is on this device. An iCloud file that is not
     /// downloaded starts downloading and reports false — the caller shows it.
     nonisolated static func ensureLocal(_ url: URL) -> Bool {
+        var url = url
+        url.removeAllCachedResourceValues()
         let keys: Set<URLResourceKey> = [
             .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
         ]
@@ -258,6 +279,10 @@ final class AppModel: ObservableObject {
         objectWillChange.send()
         guard let book = currentBook else { return }
         updateNowPlaying(book: book)
+        guard loadedBookID != nil else {
+            wasPlaying = false
+            return
+        }
         let now = store.now()
         if engine.isPlaying {
             if !wasPlaying { playSavedAt = now }
@@ -475,6 +500,7 @@ final class AppModel: ObservableObject {
     func rePick(folderID: UUID, url: URL) throws {
         let bookmark = try FolderSource.makeBookmark(for: url)
         store.updateBookmark(folderID: folderID, bookmark: bookmark)
+        if loadedBookID == nil { loadCurrentBook(into: engine) }
         rescanSources(force: true)
     }
 
@@ -688,7 +714,7 @@ final class AppModel: ObservableObject {
         guard let id = currentBookID, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return
         }
-        _ = store.addNote(bookID: id, text: text, timestamp: engine.position)
+        _ = store.addNote(bookID: id, text: text, timestamp: position)
     }
 
     func cancelNoteCapture() {
