@@ -12,7 +12,7 @@ Goal: ship the MVP fast, native, no dead-end stack.
 - **EPUB parsing**: EPUB = ZIP + XHTML. Use `ZIPFoundation` + `SwiftSoup` to extract plain text per chapter. (Readium Swift toolkit only if/when a full ebook *reader* view is added.)
 - **ASR/TTS (post-MVP)**: FluidAudio (CoreML Parakeet ASR, VAD, diarization — on-device, Swift-native) is the primary candidate for transcribing audiobooks (alignment, scan-to-sync without EPUB) and voice notes; WhisperKit is the alternative — evaluate both, pick one stack. TTS: MLX/CoreML-based (e.g. Kokoro); MVP fallback `AVSpeechSynthesizer`.
 - **Shortcuts**: App Intents framework (also powers Action button, widgets, Control Center control later).
-- **Zero third-party SaaS.** No backend for MVP. Everything on-device.
+- **Zero third-party SaaS.** Everything on-device. The reading sync talks to a Readova server only when the user runs one and enters its address.
 
 ## Architecture
 - MVVM-ish with plain observable services; no heavy framework (no TCA — slows shipping).
@@ -60,6 +60,23 @@ Two rules make it survivable:
 Recognition is FluidAudio's Parakeet TDT v3 (Core ML, on-device, ~1.2 GB downloaded once per phone).
 `Transcriber` is an actor with no UI and no SwiftData, like `LibraryIndexer`; `TranscriptionJob`
 (`@MainActor`) owns the one running job and every scheduler path. Nothing leaves the device.
+
+## Reading sync
+
+`App/Sources/Sync/`, contract in `spec/positions` of the Readova repository:
+
+| File | Job |
+|---|---|
+| `ReadovaClient` | HTTP, wire types, every failure as one `ReadovaError` with a sentence; `TokenKeychain` |
+| `BookMatcher` | title and author → sure, unsure, none. Pure. |
+| `PositionMapper` | e-reader position ↔ audio time. Pure; the text search is the scan's `PageMatcher`. |
+| `PositionSync` | links, offers, one sync at a time; state in `Application Support/readova.json` |
+
+- **`Book.positionAt` is the queue.** Every real move stamps the book with the time. A stamp newer than the server's `ts` is unsent. So there is one entry per book, the newest, with its true time, and it survives a restart. Positions from before the update have no stamp and are not sent until the book moves.
+- **A sync** is GET (with ETag), match, compare, PUT what is newer. It runs on launch, foreground, opening a book, pause, close, and once a minute while playing.
+- **A newer foreign position is an offer**, kept until the user decides, even when this phone has overwritten it on the server since. Listnr reads before it writes, so it knows the other position before a conflict.
+- **Clocks:** the server's `now` corrects a phone clock that is off by more than a minute, and no `ts` is ever in the future.
+- Plain http works for IP addresses and `.local` names only (`NSAllowsLocalNetworking`). Redirects are refused, the token goes only to the typed address.
 
 ## Scaling path (why this stack doesn't dead-end)
 - SwiftData → flip on CloudKit sync for multi-device.

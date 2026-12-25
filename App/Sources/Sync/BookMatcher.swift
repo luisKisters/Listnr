@@ -72,7 +72,9 @@ enum BookMatcher {
         let sameWriter = writers.contains { a in theirWriters.contains { samePerson(a, $0) } }
         // Audiobook files often name the narrator as the artist, so the same
         // title by somebody else is a question and not a no.
-        return sameWriter ? score : (score >= 0.95 ? 0.65 : 0)
+        // By the same author, any title may be the translation: too little to
+        // ask about, enough to stand first when the user chooses.
+        return sameWriter ? max(score, 0.4) : (score >= 0.95 ? 0.65 : 0)
     }
 
     /// The picker's search: every typed word has to start a word of the title

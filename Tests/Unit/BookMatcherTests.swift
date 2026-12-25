@@ -120,6 +120,15 @@ final class BookMatcherTests: XCTestCase {
         }
     }
 
+    func testATranslationStandsFirstInThePicker() {
+        let books = [remote(1, "Piranesi", ["Susanna Clarke"]), remote(2, "The Swarm", ["Frank Schätzing"])]
+        let ranked = BookMatcher.rank(
+            title: "Der Schwarm", author: "Schätzing, Frank", among: books.map(BookMatcher.Candidate.init))
+        XCTAssertEqual(ranked.first?.book.id, 2)
+        XCTAssertGreaterThanOrEqual(ranked[0].score, 0.4)
+        XCTAssertLessThan(ranked[0].score, BookMatcher.unsureScore, "and it is never asked about")
+    }
+
     func testISBNBeatsTheTitle() {
         let books = [
             remote(1, "The Martian", ["Andy Weir"], isbn: "9780553418026"),

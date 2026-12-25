@@ -564,6 +564,7 @@ final class PositionSyncTests: XCTestCase {
         XCTAssertLessThanOrEqual(mock.writes.count, 3)
         XCTAssertGreaterThanOrEqual(mock.writes.count, 1)
         XCTAssertEqual(engine.position, 170)
+        XCTAssertNil(sync.offer(for: id), "the audio has played through the reader's place")
     }
 
     func testPauseSends() async {

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en" data-scheme="1" data-guides="0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050505">
+<link rel="icon" href="favicon.svg">
+<title>Listnr — Reading sync</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+/* The card lies over the foot of the cover, as the chapter wheel does. */
+.ios .pl-cover{overflow:visible;}
+.sy-card{position:absolute;left:var(--s2);right:var(--s2);bottom:var(--s2);z-index:2;
+  padding:var(--s4) var(--s4) var(--s1);border-radius:12px;background:var(--raise-2);}
+.sy-t{font-size:var(--t-md);font-weight:600;color:var(--ink);}
+.sy-l{font-size:var(--t-sm);line-height:1.35;color:var(--ink-2);margin-top:var(--s1);}
+.sy-l + .sy-l{color:var(--ink-3);}
+.sy-acts{display:flex;justify-content:space-between;}
+.ios .sy-acts .btn{font-size:var(--t-md);font-weight:600;}
+.sy-field{margin-top:var(--s3);}
+.sy-field b{display:block;font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--ink-3);
+  text-transform:uppercase;margin-bottom:var(--s1);}
+.sy-field span{display:flex;align-items:center;height:44px;padding-inline:var(--s3);border-radius:9px;
+  background:var(--raise-2);font-size:var(--t-md);color:var(--ink);}
+.sy-row{display:block;padding-block:var(--s2);}
+</style>
+</head>
+<body>
+<header class="pg-head"></header>
+
+<div class="pg-intro">
+  <h1>The e-reader and the audio, on one page</h1>
+  <p>
+    Another device never moves the audio. It gets <strong>one card at the foot of the cover</strong>:
+    where the reader is, how the place was found, and two answers. Jump there, then Back, and nothing
+    else on the player moves. Tap it here.
+  </p>
+</div>
+
+<div class="pg-sect"><div class="pg-row">
+  <div class="pg-var">
+    <div class="phone"><div class="ios"><div class="screen screen--player" style="padding-top:64px">
+      <span class="cover pl-cover c2">
+        <div class="sy-card">
+          <div class="sy-t" id="sy-t"></div>
+          <div class="sy-l" id="sy-a"></div><div class="sy-l" id="sy-b"></div>
+          <div class="sy-acts">
+            <button type="button" class="btn btn--text" id="sy-no"></button>
+            <button type="button" class="btn btn--text btn--go btn--end" id="sy-yes"></button>
+          </div>
+        </div>
+      </span>
+      <div class="pl-id"><div class="pl-t">Project Hail Mary</div><div class="pl-a">Andy Weir · Ray Porter</div></div>
+    </div></div></div>
+    <p class="pg-var__why"><b>The offer.</b> The same card asks about a likely e-book: “Is this your e-book?”</p>
+  </div>
+
+  <div class="pg-var">
+    <div class="phone"><div class="ios"><div class="sheet sheet--rest" style="top:48px;max-height:none">
+      <i class="sheet-grab" aria-hidden="true"></i>
+      <div class="md-t">Reading sync</div>
+      <p class="sy-l">Listnr and your e-reader stay at the same place in a book. That needs Readova, a server you run yourself.</p>
+      <div class="sy-field"><b>Server address</b><span>readova.example.com</span></div>
+      <div class="sy-field"><b>Token</b><span>rdv_7f3a91c2…</span></div>
+      <p class="sy-l">You get the token in Readova under Settings, Devices, Add.</p>
+      <button type="button" class="btn md-key">Connect</button>
+    </div></div></div>
+    <p class="pg-var__why"><b>Settings,</b> from the two arrows in the library title row. Connected, the form gives way to
+      the last sync, a test, and every audiobook with its e-book.</p>
+  </div>
+
+  <div class="pg-var">
+    <div class="phone"><div class="ios"><div class="sheet sheet--rest" style="top:48px;max-height:none">
+      <i class="sheet-grab" aria-hidden="true"></i>
+      <div class="md-t">E-book of this audiobook</div>
+      <p class="sy-l">Der Schwarm · Frank Schätzing</p>
+      <div class="sy-field"><span style="height:36px;color:var(--ink-3)">Search your e-books</span></div>
+      <div class="sect">Likely</div>
+      <span class="sy-row"><span class="book-t">Der Schwarm: Roman</span><span class="book-a">Frank Schätzing</span><span class="book-f">63 % · yesterday</span></span>
+      <div class="sect">All e-books</div>
+      <span class="sy-row"><span class="book-t">The Swarm</span><span class="book-a">Frank Schätzing</span><span class="book-f">not opened yet</span></span>
+      <span class="sy-row"><span class="book-t">Piranesi</span><span class="book-a">Susanna Clarke</span><span class="book-f">linked to Piranesi</span></span>
+    </div></div></div>
+    <p class="pg-var__why"><b>Choosing by hand,</b> from the link glyph beside the note pencil or from the settings.</p>
+  </div>
+</div></div>
+
+<p class="colophon">Design mockup · sample titles, not real library contents.</p>
+
+<script src="app.js"></script>
+<script>
+AB.chrome('sync.html', 'Reading sync');
+(function () {
+  function put(t, a, b, no, yes) {
+    [['sy-t', t], ['sy-a', a], ['sy-b', b], ['sy-no', no], ['sy-yes', yes]].forEach(function (x) {
+      document.getElementById(x[0]).textContent = x[1];
+    });
+  }
+  function offer() {
+    put('Your Kindle is further on', 'Chapter 5 · 4:41:20 · 12 min ago', 'Found by the words on the page.',
+      'Stay here', 'Jump there');
+  }
+  document.getElementById('sy-yes').addEventListener('click', function () {
+    if (this.textContent === 'Back') return offer();
+    put('Jumped to 4:41:20', 'You were at 4:12:33.', '', 'Done', 'Back');
+  });
+  document.getElementById('sy-no').addEventListener('click', offer);
+  offer();
+})();
+</script>
+</body>
+</html>

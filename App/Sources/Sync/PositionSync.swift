@@ -238,9 +238,15 @@ final class PositionSync: ObservableObject {
         save()
     }
 
-    /// Ten minutes past the jump nobody asks for the old place any more.
+    /// Called once a minute while playing. Ten minutes past the jump nobody
+    /// asks for the old place any more, and an offer the audio has just played
+    /// through (a minute at double speed) has answered itself.
     func listened(_ bookID: UUID, at position: TimeInterval) {
         if let back = state.back[bookID], abs(position - back.to) > 600 { forgetBack(bookID) }
+        if let target, target.bookID == bookID, (0...120).contains(position - target.audio.time) {
+            state.links[bookID]?.offer = nil
+            self.target = nil
+        }
     }
 
     private func close(offerOf bookID: UUID) {

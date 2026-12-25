@@ -63,7 +63,8 @@ struct SyncSheetView: View {
                     .accessibilityLabel("Server address")
             }
             field("Token") {
-                SecureField("rdv_…", text: $token)
+                // Not a SecureField: iOS would offer to save the token as a password.
+                TextField("rdv_…", text: $token)
                     .accessibilityLabel("Token")
             }
             Text("You get the token in Readova under Settings, Devices, Add.")
