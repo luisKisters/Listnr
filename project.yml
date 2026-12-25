@@ -37,6 +37,8 @@ targets:
         CFBundleDisplayName: Listnr
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
+        # Only the HTTPS of the system, for the model download and the reading sync: exempt.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIBackgroundModes: [audio, processing]
