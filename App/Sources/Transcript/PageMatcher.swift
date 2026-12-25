@@ -8,9 +8,13 @@ struct PageMatch: Equatable, Sendable {
 }
 
 enum PageMatcher {
+    /// `near` is where the passage is expected. With it, a passage that occurs
+    /// more than once is found at the occurrence closest to that time; without
+    /// it, repetition lowers the confidence.
     static func match(
         ocr: String,
         transcript: [TranscriptWord],
+        near: TimeInterval? = nil,
         shingleSize: Int = 5,
         minimumConfidence: Double = 0.4
     ) -> PageMatch? {
@@ -63,7 +67,15 @@ enum PageMatcher {
             }
         }
 
-        let confidence = Double(bestWeight) / Double(needle.count - shingleSize + 1) * Double(bestWeight) / Double(hits)
+        var confidence = Double(bestWeight) / Double(needle.count - shingleSize + 1)
+        if let near {
+            let equals = clusters.filter { Double(weight(of: $0, votes: votes)) >= 0.9 * Double(bestWeight) }
+            best = equals.min {
+                abs(transcript[$0[0]].start - near) < abs(transcript[$1[0]].start - near)
+            } ?? best
+        } else {
+            confidence *= Double(bestWeight) / Double(hits)
+        }
         guard confidence >= minimumConfidence else { return nil }
 
         let first = best[0]

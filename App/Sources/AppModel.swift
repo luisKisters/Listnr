@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
 
     let store: ListnrStore
     let engine: any PlayerEngine
+    let sync: PositionSync
     @Published var tab: Tab = .library
 
     @Published private(set) var currentBookID: UUID?
@@ -27,8 +28,15 @@ final class AppModel: ObservableObject {
     /// Drives the library's import sheet. On the model, not on the view, so a
     /// launch argument can open it for the evidence screenshots.
     @Published var importSheetActive = false
+    @Published var syncSheetActive = false
 
     private var resumeAfterNote = false
+    /// The book the engine really holds. A book that failed to load leaves the
+    /// old one in the engine, and its position must not land on the new book.
+    private var loadedBookID: UUID?
+    private var wasPlaying = false
+    /// Last time a playing book was saved and sent; at most once a minute.
+    private var playSavedAt = Date.distantPast
     /// Set by `-sheet note`; the capture starts after the engine is wired.
     private var openNoteOnLaunch = false
 
@@ -44,6 +52,7 @@ final class AppModel: ObservableObject {
     /// `nonisolated(unsafe)` so `deinit` can hand it back to the notification
     /// centre: it is written once in `init` and read once in `deinit`.
     private nonisolated(unsafe) var foregroundObserver: (any NSObjectProtocol)?
+    private nonisolated(unsafe) var backgroundObserver: (any NSObjectProtocol)?
     private var lastRescanAt: Date?
     private var rescanTask: Task<Void, Never>?
     /// Debounce window for the foreground rescan.
@@ -59,9 +68,10 @@ final class AppModel: ObservableObject {
 
     init(
         store: ListnrStore, engine: (any PlayerEngine)? = nil,
-        modelCache: AsrModelCache = .onDisk()
+        modelCache: AsrModelCache = .onDisk(), sync: PositionSync? = nil
     ) {
         self.store = store
+        self.sync = sync ?? PositionSync(store: store)
         self.engine = engine ?? Self.makeEngine()
         self.modelCache = modelCache
         self.modelDownload = modelCache.isDownloaded() ? .ready : .missing
@@ -72,6 +82,7 @@ final class AppModel: ObservableObject {
             currentBookID = store.books.first(where: { $0.hasAudio })?.id
         }
         loadCurrentBook(into: self.engine)
+        self.sync.open(currentBookID)
         #if DEBUG
         if ScanFixture.isActive, let id = currentBookID {
             ScanFixture.install(bookID: id)
@@ -91,12 +102,13 @@ final class AppModel: ObservableObject {
            let t = Tab(rawValue: argv[i + 1]) {
             tab = t
         }
-        // deep-launch support: `-sheet import|note` for the evidence shots.
+        // deep-launch support: `-sheet import|note|sync` for the evidence shots.
         // The note sheet goes through the real capture path, pause policy and
         // all — a shortcut would photograph something the app never shows.
         if let i = argv.firstIndex(of: "-sheet"), i + 1 < argv.count {
             switch argv[i + 1] {
             case "import": importSheetActive = true
+            case "sync": syncSheetActive = true
             case "note": openNoteOnLaunch = true
             default: break
             }
@@ -111,7 +123,13 @@ final class AppModel: ObservableObject {
                 self?.rescanSources()
                 self?.refreshModelState()
                 self?.resumeCheckpointedPreparation()
+                self?.sync.sync()
             }
+        }
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncOnClose() }
         }
         rescanSources()
         if openNoteOnLaunch {
@@ -123,6 +141,9 @@ final class AppModel: ObservableObject {
     deinit {
         if let foregroundObserver {
             NotificationCenter.default.removeObserver(foregroundObserver)
+        }
+        if let backgroundObserver {
+            NotificationCenter.default.removeObserver(backgroundObserver)
         }
     }
 
@@ -165,6 +186,7 @@ final class AppModel: ObservableObject {
             currentBookID = book.id
             loadCurrentBook(into: engine)
         }
+        sync.open(book.id)
         store.markListened(bookID: book.id)
         tab = .audiobook
     }
@@ -176,6 +198,7 @@ final class AppModel: ObservableObject {
         playbackNotice = nil
         artwork = nil
         artworkBookID = nil
+        loadedBookID = nil
         guard let book = currentBook, book.hasAudio, !book.isMissing,
               let url = book.audioURL else { return }
 
@@ -201,6 +224,7 @@ final class AppModel: ObservableObject {
 
         do {
             try target?.load(url: url, startPosition: book.position, speed: book.speed)
+            loadedBookID = book.id
             updateNowPlaying(book: book)
         } catch {
             playbackNotice = "This file could not be opened."
@@ -234,14 +258,67 @@ final class AppModel: ObservableObject {
         objectWillChange.send()
         guard let book = currentBook else { return }
         updateNowPlaying(book: book)
-        if !engine.isPlaying {
+        let now = store.now()
+        if engine.isPlaying {
+            if !wasPlaying { playSavedAt = now }
+            if now.timeIntervalSince(playSavedAt) >= 60 {
+                playSavedAt = now
+                persistPosition()
+                sync.listened(book.id, at: engine.position)
+                sync.sync()
+            }
+        } else {
             persistPosition()
+            if wasPlaying { sync.sync() }
         }
+        wasPlaying = engine.isPlaying
     }
 
     func persistPosition() {
-        guard let id = currentBookID else { return }
+        guard let id = currentBookID, id == loadedBookID else { return }
         store.updatePosition(bookID: id, position: engine.position, speed: engine.speed)
+    }
+
+    // MARK: the e-reader's place
+
+    /// The audio goes where the reader is. Only ever called by a tap.
+    func jumpToOffer() {
+        guard let id = currentBookID, let target = sync.offer(for: id)?.target else { return }
+        persistPosition()
+        guard let book = currentBook else { return }
+        let time = min(target.time, max(0, book.duration - 0.05))
+        sync.accepted(id, from: book.position, to: time)
+        if id == loadedBookID { engine.seek(to: time) }
+    }
+
+    func stayHere() {
+        guard let id = currentBookID else { return }
+        persistPosition()
+        sync.declined(id)
+    }
+
+    func goBack() {
+        guard let id = currentBookID, let old = sync.goBack(id) else { return }
+        if id == loadedBookID { engine.seek(to: old) }
+    }
+
+    /// iOS gives a closing app a few seconds, enough for one small request.
+    private func syncOnClose() {
+        persistPosition()
+        guard sync.isConnected else { return }
+        let app = UIApplication.shared
+        var assertion = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            app.endBackgroundTask(assertion)
+            assertion = .invalid
+        }
+        assertion = app.beginBackgroundTask(withName: "Reading position") {
+            MainActor.assumeIsolated { end() }
+        }
+        Task {
+            await sync.syncNow()
+            end()
+        }
     }
 
     private func updateNowPlaying(book: Book) {
@@ -389,6 +466,7 @@ final class AppModel: ObservableObject {
         let folder = store.addFolder(preview.folder)
         let counts = store.apply(preview.reconciliation, folderID: folder.id)
         adoptFirstBookIfIdle()
+        sync.sync()
         return counts
     }
 
@@ -421,6 +499,7 @@ final class AppModel: ObservableObject {
             self.isScanning = false
             self.rescanTask = nil
             self.adoptFirstBookIfIdle()
+            self.sync.sync()
         }
     }
 
@@ -431,6 +510,7 @@ final class AppModel: ObservableObject {
         else { return }
         currentBookID = first.id
         loadCurrentBook(into: engine)
+        sync.open(first.id)
     }
 
     // MARK: the speech model, downloaded once per install

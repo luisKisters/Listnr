@@ -18,6 +18,8 @@ struct Book: Identifiable, Hashable, Sendable {
     var duration: TimeInterval
     /// Shared playback position in seconds. For paired titles this is THE position.
     var position: TimeInterval
+    /// When the listener was at `position`; nil when nobody knows.
+    var positionAt: Date?
     var speed: Double
     /// Page state for ebook-only titles (reader arrives post-V0).
     var pageCount: Int
@@ -31,6 +33,8 @@ struct Book: Identifiable, Hashable, Sendable {
     var sourceFolderID: UUID?
     /// Path of the audio file relative to its source folder.
     var relativePath: String?
+    /// ISBN the file names, when it does.
+    var isbn: String?
     /// True when the file vanished from its source folder. Rows are never
     /// deleted — notes and position survive.
     var isMissing: Bool
@@ -40,7 +44,8 @@ struct Book: Identifiable, Hashable, Sendable {
         formats: Set<Format>, audioURL: URL? = nil, duration: TimeInterval = 0,
         position: TimeInterval = 0, speed: Double = 1, pageCount: Int = 0, page: Int = 0,
         chapters: [Chapter] = [], coverFileName: String? = nil,
-        sourceFolderID: UUID? = nil, relativePath: String? = nil, isMissing: Bool = false
+        sourceFolderID: UUID? = nil, relativePath: String? = nil, isMissing: Bool = false,
+        positionAt: Date? = nil, isbn: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -58,6 +63,8 @@ struct Book: Identifiable, Hashable, Sendable {
         self.sourceFolderID = sourceFolderID
         self.relativePath = relativePath
         self.isMissing = isMissing
+        self.positionAt = positionAt
+        self.isbn = isbn
     }
 
     var hasAudio: Bool { formats.contains(.audio) }
