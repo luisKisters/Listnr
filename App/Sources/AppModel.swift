@@ -388,34 +388,51 @@ final class AppModel: ObservableObject {
 
     func setSpeed(_ speed: Double) {
         engine.setSpeed(speed)
-        persistPosition()
+        move(to: position, speed: speed)
+    }
+
+    /// Every jump goes through here. A book whose file is still on its way
+    /// keeps the new place and starts there once it is loaded.
+    func seek(to time: TimeInterval) {
+        guard let book = currentBook else { return }
+        let time = min(max(time, 0), max(0, book.duration - 0.05))
+        if loadedBookID != nil { engine.seek(to: time) }
+        move(to: time, speed: book.speed)
+    }
+
+    private func move(to position: TimeInterval, speed: Double) {
+        if loadedBookID != nil {
+            persistPosition()
+        } else if let id = currentBookID {
+            store.updatePosition(bookID: id, position: position, speed: speed)
+            objectWillChange.send()
+        }
     }
 
     func selectChapter(_ chapter: Chapter) {
-        engine.seek(to: chapter.start + 0.01)
-        persistPosition()
+        seek(to: chapter.start + 0.01)
     }
 
     /// Falls back to a 15 s skip when the container declares no chapters.
     func previousChapter() {
         guard let book = currentBook else { return }
         guard let target = ChapterMath.previousStart(
-            position: engine.position, in: book.chapters) else {
-            engine.skipBack(15)
+            position: position, in: book.chapters) else {
+            seek(to: position - 15)
             return
         }
-        engine.seek(to: target)
+        seek(to: target)
     }
 
     /// Falls back to a 30 s skip when the container declares no chapters.
     func nextChapter() {
         guard let book = currentBook else { return }
         guard let target = ChapterMath.nextStart(
-            position: engine.position, in: book.chapters) else {
-            if book.chapters.isEmpty { engine.skipForward(30) }
+            position: position, in: book.chapters) else {
+            if book.chapters.isEmpty { seek(to: position + 30) }
             return
         }
-        engine.seek(to: min(target, max(0, engine.duration - 0.05)))
+        seek(to: target)
     }
 
     func armSleep(minutes: Int?) {
@@ -725,8 +742,7 @@ final class AppModel: ObservableObject {
 
     /// Jump straight to a timestamp from the notes list.
     func selectChapterTimestamp(_ time: TimeInterval) {
-        engine.seek(to: max(0, min(time, max(0, engine.duration - 0.05))))
-        persistPosition()
+        seek(to: time)
     }
 
     // MARK: background continuation (BGContinuedProcessingTask, iOS 26)

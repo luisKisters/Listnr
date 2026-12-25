@@ -286,7 +286,7 @@ struct PlayerView: View {
                 duration: book.duration,
                 position: model.position
             ) { target in
-                model.engine.seek(to: target)
+                model.seek(to: target)
             }
             HStack(spacing: Theme.s2) {
                 Text(Fmt.hms(model.position))
@@ -310,7 +310,7 @@ struct PlayerView: View {
             }
             .accessibilityLabel("Previous chapter")
 
-            Button { model.engine.skipBack(15) } label: {
+            Button { model.seek(to: model.position - 15) } label: {
                 Image(systemName: "gobackward.15")
                     .font(.system(size: 25, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 48)
@@ -327,7 +327,7 @@ struct PlayerView: View {
             }
             .accessibilityLabel(model.engine.isPlaying ? "Pause" : "Play")
 
-            Button { model.engine.skipForward(30) } label: {
+            Button { model.seek(to: model.position + 30) } label: {
                 Image(systemName: "goforward.30")
                     .font(.system(size: 25, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 48)

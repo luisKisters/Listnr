@@ -48,6 +48,19 @@ final class LoadBookTests: XCTestCase {
         XCTAssertFalse(model.engine.isPlaying, "loading never starts playback")
     }
 
+    func testAJumpAndASpeedChosenWhileWaitingCount() async throws {
+        local = false
+        let model = makeModel()
+        try model.jumpFromScan(bookID: id("Der Schwarm"), time: 70)
+        model.setSpeed(1.5)
+        XCTAssertEqual(model.position, 70)
+
+        local = true
+        try model.openBook(id("Der Schwarm"))
+        XCTAssertEqual(model.engine.position, 70)
+        XCTAssertEqual(model.engine.speed, 1.5)
+    }
+
     func testAnotherBookCancelsTheWait() async throws {
         local = false
         let model = makeModel()
