@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 
 @testable import Listnr
@@ -95,5 +96,106 @@ final class SleepTimerTests: XCTestCase {
         let engine = makePlaying()
         XCTAssertNil(engine.sleepRemaining)
         XCTAssertNil(engine.sleepArmedMinutes)
+    }
+}
+
+/// The real engine on a real file: what `MockEngine` cannot prove.
+@MainActor
+final class AudioPlayerEngineTests: XCTestCase {
+    private var engine: AudioPlayerEngine!
+
+    override func setUp() async throws {
+        engine = AudioPlayerEngine()
+        try load(at: 40)
+    }
+
+    override func tearDown() async throws {
+        engine.stop()
+        engine = nil
+    }
+
+    /// `alpha.m4a` is 96 seconds long.
+    private func load(at position: TimeInterval) throws {
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "alpha", withExtension: "m4a"))
+        try engine.load(url: url, startPosition: position, speed: 1)
+    }
+
+    /// Waits until the ticker has read the position back from the player.
+    private func waitForTick(file: StaticString = #filePath, line: UInt = #line) async {
+        let start = engine.position
+        for _ in 0..<100 where engine.position == start {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertNotEqual(engine.position, start, "the player never moved", file: file, line: line)
+    }
+
+    private func interrupt(_ type: AVAudioSession.InterruptionType, resume: Bool = false) {
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification, object: nil, userInfo: [
+                AVAudioSessionInterruptionTypeKey: type.rawValue,
+                AVAudioSessionInterruptionOptionKey:
+                    resume ? AVAudioSession.InterruptionOptions.shouldResume.rawValue : 0,
+            ])
+    }
+
+    func testPlayStartsAtTheSavedPosition() async {
+        engine.play()
+        await waitForTick()
+        XCTAssertEqual(engine.position, 40, accuracy: 5)
+    }
+
+    func testFinishedBookStartsOver() async throws {
+        try load(at: 96)
+        XCTAssertEqual(engine.position, engine.duration)
+        engine.play()
+        await waitForTick()
+        XCTAssertLessThan(engine.position, 5)
+        XCTAssertTrue(engine.isPlaying)
+    }
+
+    func testPlayWithoutABookStaysPaused() {
+        engine.stop()
+        engine.play()
+        XCTAssertFalse(engine.isPlaying)
+    }
+
+    func testCallPausesAndResumes() {
+        engine.play()
+        interrupt(.began)
+        XCTAssertFalse(engine.isPlaying)
+        interrupt(.ended, resume: true)
+        XCTAssertTrue(engine.isPlaying)
+    }
+
+    func testCallNeverStartsAPausedBook() {
+        interrupt(.began)
+        interrupt(.ended, resume: true)
+        XCTAssertFalse(engine.isPlaying)
+    }
+
+    func testPauseDuringACallSticks() {
+        engine.play()
+        interrupt(.began)
+        engine.pause()
+        interrupt(.ended, resume: true)
+        XCTAssertFalse(engine.isPlaying)
+    }
+
+    func testCallWithoutResumeHintStaysPaused() {
+        engine.play()
+        interrupt(.began)
+        interrupt(.ended)
+        XCTAssertFalse(engine.isPlaying)
+    }
+
+    func testUnpluggedHeadphonesPause() {
+        engine.play()
+        NotificationCenter.default.post(
+            name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
+                AVAudioSessionRouteChangeReasonKey:
+                    AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+            ])
+        XCTAssertFalse(engine.isPlaying)
     }
 }
