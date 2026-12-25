@@ -1,6 +1,6 @@
 # Listnr — agent instructions
 
-Listnr: iOS, Swift 6 + SwiftUI. One book, three formats (paper / EPUB / audio), one shared position. V0 = audiobook player + timestamped notes; Reader and Scan tabs say "under construction".
+Listnr: iOS, Swift 6 + SwiftUI. One book, three formats (paper / EPUB / audio), one shared position. Built: audiobook player, timestamped notes, scan-to-position. The Reader tab says "under construction".
 
 ## Where to look
 

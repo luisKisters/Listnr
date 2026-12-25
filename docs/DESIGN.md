@@ -17,7 +17,7 @@ The mockups in `docs/mockups/` are the visual authority. This file states the ru
 ## App shell
 
 - Four tabs, always present: Library · Audiobook · Reader · Scan.
-- Reader and Scan show an under-construction screen in V0. No dead controls anywhere.
+- Reader shows an under-construction screen. No dead controls anywhere.
 - Audiobook tab = player for the last-listened book. Paired titles share one position across formats.
 
 ## Library (mockup variant B)
