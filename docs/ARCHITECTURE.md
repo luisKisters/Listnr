@@ -3,7 +3,7 @@
 Goal: ship the MVP fast, native, no dead-end stack.
 
 ## Stack (all first-party where possible)
-- **Language/UI**: Swift 6 + SwiftUI. iOS 17+ minimum (drops legacy pain, keeps 90%+ of devices).
+- **Language/UI**: Swift 6 + SwiftUI. iOS 26 minimum (Liquid Glass `TabView`).
 - **Playback**: AVFoundation (`AVAudioEngine`/`AVPlayer`), `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter` for lock screen, background-audio capability. M4B chapters via `AVAsset` metadata.
 - **Persistence**: SwiftData (models: Book, AudioFile, Chapter, Note, ProgressState). It is CloudKit-ready for later sync. If SwiftData fights you, GRDB (SQLite) is the proven fallback.
 - **Files**: books live in the app's Documents directory (visible in Files app). Import via `.fileImporter` + share extension. Security-scoped bookmarks for external folders.
@@ -29,7 +29,10 @@ App (SwiftUI)
  └─ Storage             → SwiftData models + file manager
 ```
 
-### Scan-to-sync flow (v1)
+### Scan-to-sync flow with an EPUB (not built)
+
+What ships matches the page against a transcript of the audio instead; see "Background transcription".
+
 1. Vision OCR on the camera frame → recognized lines.
 2. Normalize (lowercase, strip punctuation/hyphenation).
 3. Fuzzy search in the paired EPUB's plain text → best chapter + character offset.
@@ -57,7 +60,7 @@ Two rules make it survivable:
 - **No GPU.** Core ML runs `.cpuAndNeuralEngine`. A continued-processing task may not touch the GPU
   without an entitlement Listnr does not have, and the ANE is available while the phone is locked.
 
-Recognition is FluidAudio's Parakeet TDT v3 (Core ML, on-device, ~1.2 GB downloaded once per phone).
+Recognition is FluidAudio's Parakeet TDT v3 (Core ML, on-device, 460 MB downloaded once per phone).
 `Transcriber` is an actor with no UI and no SwiftData, like `LibraryIndexer`; `TranscriptionJob`
 (`@MainActor`) owns the one running job and every scheduler path. Nothing leaves the device.
 

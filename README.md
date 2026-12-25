@@ -6,8 +6,8 @@
 
 **One book, three formats, one position.**
 
-An iOS audiobook player that keeps paper, EPUB and audio on the same page —
-and lets you scan a printed page with the camera to jump the audio to that spot.
+An iOS audiobook player that lets you scan a printed page with the camera
+to jump the audio to that spot.
 
 </div>
 
@@ -16,8 +16,8 @@ and lets you scan a printed page with the camera to jump the audio to that spot.
 ## What it is
 
 Listnr treats a book as one thing you own in up to three formats. It plays your own
-DRM-free M4B files, captures notes stamped to the exact second, and (later) reads a photo of a
-paper page with on-device OCR to move every format to that position.
+DRM-free M4B files, captures notes stamped to the exact second, and reads a photo of a
+paper page with on-device OCR to move the audio to that position.
 
 Whispersync-style sync without Amazon. Everything runs on the device — no account, no backend.
 Optional: with your own Readova server, the audio and KOReader on a Kindle share one position.
@@ -28,7 +28,8 @@ Optional: with your own Readova server, the audio and KOReader on a Kindle share
 | **Storage** | SwiftData (CloudKit-ready) |
 | **Audio** | AVFoundation, real chapters from asset metadata, background playback, lock-screen controls |
 | **Import** | you pick a folder; the app indexes every M4B in it and rescans on launch |
-| **OCR** | Vision, English + German (not built yet) |
+| **OCR** | Vision, English + German |
+| **Speech** | FluidAudio (Parakeet), on-device transcript of the audiobook; the only dependency |
 | **Backend** | none; optional sync with a self-hosted Readova server |
 
 ## Status
@@ -37,6 +38,7 @@ Optional: with your own Readova server, the audio and KOReader on a Kindle share
   <img src="artifacts/01-library.png" alt="Library" width="220">
   <img src="artifacts/02-player.png" alt="Player" width="220">
   <img src="artifacts/05-import-sheet.png" alt="Import" width="220">
+  <img src="artifacts/04-scan-prepare.png" alt="Scan" width="220">
 </p>
 
 Working today:
@@ -52,9 +54,17 @@ Working today:
 - **Notes** — the pencil pauses audio, the sheet lists existing notes with jump-to-timestamp,
   saving resumes playback.
 - **Background audio** — AVAudioSession + MPRemoteCommandCenter (verify on a real device).
+- **Scan** — first tap "Download the model" (460 MB, once); the app then makes a transcript of the
+  audiobook on the phone. For later books, tap "Prepare this book". Preparation continues while the
+  phone is locked and resumes if it stops. Then the camera reads a page, Vision OCR (English and
+  German) reads the words, and the app matches them against the transcript to move the audio
+  there. No EPUB is needed.
 
-Under construction: the **Reader** and **Scan** tabs show an under-construction screen and nothing
-else. No dead controls anywhere.
+Not proven on a real iPhone yet: the camera and the locked-phone parts of Scan. The open
+checklist is in [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md).
+
+Under construction: the **Reader** tab shows an under-construction screen and nothing else.
+No dead controls anywhere.
 
 ## Run it
 
@@ -93,16 +103,16 @@ python3 -m http.server 8741 --directory docs/mockups
 - `docs/DESIGN.md` — the rules the mockups embody
 - `docs/assets/icon/` — the icon master SVGs
 
-Visual system: near-black `#050505`, white ink ramp, purple accent `#8B5CF6`, SF Pro only,
-SF Mono for times. No badges, no explanatory caption strips. The app icon uses the same violet —
-one accent everywhere.
+Visual system: near-black `#050505`, white ink ramp, green accent `#2bff3e` in the app UI,
+SF Pro only, SF Mono for times. No badges, no explanatory caption strips. The app icon is
+violet `#8B5CF6`.
 
 ## Layout
 
 ```
-App/Sources/      Kit (engine, models, math) · Library · Player · Import · Store · Construction · Theme
+App/Sources/      Kit (engine, models, math) · Library · Player · Import · Store · Scan · Transcript · Construction · Theme
 App/Resources/    Assets.xcassets (app icon)
-Fixtures/         generated sine-wave audio for the sample library
+Fixtures/         generated audio: sine waves for the sample library, synthetic speech for the transcriber test
 Tests/Unit  UI/   XCTest suites
 docs/             DESIGN · PRODUCT · ARCHITECTURE · plans · reports · mockups · assets
 artifacts/        simulator screenshots written by scripts/evidence.sh
