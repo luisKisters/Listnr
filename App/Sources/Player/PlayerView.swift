@@ -11,6 +11,8 @@ import SwiftUI
 /// box over the blurred, scrimmed artwork, so opening it moves nothing.
 struct PlayerView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var sync: PositionSync
+    @State private var linkSheetActive = false
     @State private var showChapters = false
     @State private var showSleep = false
     /// The measured height of everything in the column that is not the cover
@@ -169,6 +171,10 @@ struct PlayerView: View {
                         withAnimation(.easeInOut(duration: 0.22)) { showChapters = false }
                     })
                     .frame(width: side, height: side)
+                    .transition(.opacity)
+            } else {
+                SyncCard(book: book)
+                    .frame(width: side, height: side, alignment: .bottom)
                     .transition(.opacity)
             }
         }
@@ -342,8 +348,9 @@ struct PlayerView: View {
         .padding(.horizontal, Theme.inset)
     }
 
-    /// Two items only: the speed value on the left rail, the note pencil with
-    /// its count on the right. No word labels, no Chapters, no moon.
+    /// The speed value on the left rail, the note pencil with its count on the
+    /// right, and beside it the e-book link once a Readova server is connected.
+    /// No word labels, no Chapters, no moon.
     private func utilities(_ book: Book) -> some View {
         HStack(spacing: Theme.s2) {
             Button {
@@ -361,6 +368,18 @@ struct PlayerView: View {
             .accessibilityLabel("Playback speed \(String(format: "%.1f", book.speed))")
 
             Spacer(minLength: 0)
+
+            if sync.isConnected {
+                let link = sync.state.links[book.id]
+                Button { linkSheetActive = true } label: {
+                    Image(systemName: link == nil ? "link.badge.plus" : "link")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundColor(Theme.ink2)
+                        .frame(width: 44, height: utilityHeight)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(link.map { "E-book: \($0.title)" } ?? "Choose the e-book")
+            }
 
             Button {
                 model.beginNoteCapture()
@@ -383,6 +402,7 @@ struct PlayerView: View {
         }
         .frame(height: utilityHeight)
         .padding(.horizontal, Theme.inset)
+        .sheet(isPresented: $linkSheetActive) { LinkSheetView(book: book) }
     }
 
     private var noteCount: Int { model.notesForCurrentBook.count }

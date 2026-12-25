@@ -45,6 +45,7 @@ struct LibraryView: View {
         .background(Theme.bg)
         .scrollBounceBehavior(.basedOnSize)
         .sheet(isPresented: $model.importSheetActive) { ImportSheetView() }
+        .sheet(isPresented: $model.syncSheetActive) { SyncSheetView() }
     }
 
     /// An empty library is the shipped state, not an error: the mockup's own
@@ -74,6 +75,14 @@ struct LibraryView: View {
                 .tracking(-0.035 * 30)
             Spacer(minLength: Theme.s3)
             filterMenu
+            Button {
+                model.syncSheetActive = true
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 17))
+                    .foregroundColor(Theme.ink2)
+            }
+            .accessibilityLabel("Reading sync")
             Button {
                 model.importSheetActive = true
             } label: {
@@ -158,6 +167,7 @@ struct LibraryView: View {
 
 /// The big resume row: cover with its band, identity, chapter left / remaining right.
 struct ResumeRowView: View {
+    @EnvironmentObject private var sync: PositionSync
     let book: Book
     let reading: Bool
 
@@ -205,12 +215,14 @@ struct ResumeRowView: View {
         if reading || !book.hasAudio {
             return "page \(book.page) of \(book.pageCount)"
         }
+        if let place = sync.readerPlace(book.id) { return place }
         return "\(Fmt.span(book.remaining)) left"
     }
 }
 
 /// The list row: the cover carries the progress band, then title/author/meta.
 struct BookRowView: View {
+    @EnvironmentObject private var sync: PositionSync
     let book: Book
 
     var body: some View {
@@ -258,7 +270,9 @@ struct BookRowView: View {
             parts.append("missing")
             return parts.joined(separator: " · ")
         }
-        if book.hasAudio {
+        if let place = sync.readerPlace(book.id) {
+            parts.append(place)
+        } else if book.hasAudio {
             if book.progress <= 0.001 {
                 parts.append(Fmt.span(book.duration))
             } else if book.progress >= 0.999 {
