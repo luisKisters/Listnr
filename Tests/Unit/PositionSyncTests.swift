@@ -121,7 +121,10 @@ final class PositionSyncTests: XCTestCase {
             (" https://Readova.Example.com/ ", "https://readova.example.com"),
             ("https://example.com/readova/api/v1/positions", "https://example.com/readova"),
             ("192.168.1.20:3000", "http://192.168.1.20:3000"), ("nas.local", "http://nas.local"),
-            ("localhost:3000", "http://localhost:3000"), ("http://readova.example.com", "http://readova.example.com"),
+            ("localhost:3000", "http://localhost:3000"), ("nas:3000", "http://nas:3000"),
+            ("100.73.39.27:3100", "http://100.73.39.27:3100"), ("172.16.0.9", "http://172.16.0.9"),
+            ("172.32.0.9", "https://172.32.0.9"), ("203.0.113.7:3000", "https://203.0.113.7:3000"),
+            ("http://readova.example.com", "http://readova.example.com"),
             ("", nil), ("readova", nil), ("my server", nil), ("ftp://example.com", nil),
         ]
         for (typed, expected) in table {
@@ -148,6 +151,8 @@ final class PositionSyncTests: XCTestCase {
         XCTAssertEqual(gone, .unreachable)
         let plain = await sync.connect(address: "http://readova.example.com", credential: "rdv_x")
         XCTAssertEqual(plain, .needsHTTPS, "no token leaves over plain http")
+        let publicIP = await sync.connect(address: "http://203.0.113.7:3000", credential: "K7QM-4XRD")
+        XCTAssertEqual(publicIP, .needsHTTPS, "an address without a name is not a home network")
         let nonsense = await sync.connect(address: "hm", credential: "rdv_x")
         XCTAssertEqual(nonsense, .address)
         let messages = Set(table.map(\.1.message))
@@ -471,9 +476,30 @@ final class PositionSyncTests: XCTestCase {
         await sync.syncNow()
         XCTAssertEqual(sync.status, .ready)
         XCTAssertEqual(mock.position(of: 7)?["ts"] as? Int, Int(server.date.timeIntervalSince1970))
+
+        pass(60)
+        await sync.syncNow()
+        XCTAssertEqual(mock.writes.count, 1, "nobody listened, so nothing is new")
     }
 
     // MARK: links
+
+    func testAnISBNFoundByARescanLinksTheBook() async {
+        let store = makeStore()
+        let id = add("Der Marsianer", "Andy Weir", to: store)
+        mock.add(id: 7, "The Martian", ["Andy Weir"], isbn13: "9780553418026")
+        let sync = makeSync(store)
+        _ = await sync.connect(address: mock.address, credential: mock.token)
+        XCTAssertNil(sync.state.links[id])
+
+        store.apply(
+            Reconciliation(updated: [.init(id: id, book: IndexedBook(
+                id: id, relativePath: "\(id).m4b", fileSize: 2, title: "Der Marsianer", author: "Andy Weir",
+                duration: 1000, isbn: "9780553418026"), moved: false)]),
+            folderID: UUID())
+        await sync.syncNow()
+        XCTAssertEqual(sync.state.links[id]?.remoteID, 7)
+    }
 
     func testTwoAudiobooksWithOneTitleAreAQuestion() async {
         let store = makeStore()
@@ -563,6 +589,36 @@ final class PositionSyncTests: XCTestCase {
         XCTAssertEqual(sync.status, .off)
         XCTAssertNil(sync.state.links[id]?.offer)
         XCTAssertTrue(sync.state.books.isEmpty)
+    }
+
+    func testDisconnectingWhileConnectingStaysDisconnected() async {
+        mock.offer(code: "K7QM-4XRD")
+        for credential in [mock.token, "K7QM-4XRD"] {
+            let sync = makeSync(makeStore())
+            mock.delay = 0.3
+            async let connecting = sync.connect(address: mock.address, credential: credential)
+            try? await Task.sleep(for: .milliseconds(100))
+            sync.disconnect()
+            _ = await connecting
+            XCTAssertFalse(sync.isConnected)
+            XCTAssertNil(keychain.read())
+        }
+    }
+
+    func testAnotherEbookChosenDuringAFailingWriteIsNotGone() async {
+        let (store, sync, id) = await settled()
+        mock.add(id: 8, "Piranesi (Illustrated)", ["Susanna Clarke"])
+        await sync.syncNow()
+        listen(store, id, to: 300)
+        mock.writeFailure = .status(404, code: "book")
+        mock.delay = 0.2
+        async let running: Void = sync.syncNow()
+        try? await Task.sleep(for: .milliseconds(300))
+        sync.link(id, to: sync.state.books.first { $0.id == 8 }!)
+        mock.writeFailure = nil
+        try? await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(sync.state.links[id]?.isGone, false)
+        await running
     }
 
     func testListeningOnDuringARequestIsSentAfterwards() async {
@@ -671,6 +727,32 @@ final class PositionSyncTests: XCTestCase {
         model.engine.seek(to: 12)
         XCTAssertEqual(position(model.store, missing), 0)
         XCTAssertNil(model.store.books.first { $0.id == missing }?.positionAt)
+    }
+
+    /// The book that failed to load never played, so its offer stays.
+    func testAnotherBooksAudioDoesNotAnswerAnOffer() async throws {
+        let (model, sync, _) = await player()
+        let engine = try XCTUnwrap(model.engine as? MockEngine)
+        let missing = add("Piranesi", to: model.store)
+        mock.add(id: 7, "Piranesi", ["Susanna Clarke"])
+        mock.read(7, fraction: 0.05, ago: 5)
+        model.openBook(missing)
+        await sync.syncNow()
+        XCTAssertNotNil(sync.offer(for: missing))
+        engine.seek(to: 20)
+        engine.play()
+        for _ in 0..<70 {
+            pass(1)
+            engine.advance(by: 1)
+        }
+        await sync.syncNow()
+        XCTAssertNotNil(sync.offer(for: missing))
+    }
+
+    func testAnOddFractionFromAServerIsShown() {
+        XCTAssertEqual(SyncText.percent(1e300), "100 %")
+        XCTAssertEqual(SyncText.percent(-3), "0 %")
+        XCTAssertEqual(SyncText.percent(0.437), "44 %")
     }
 
     func testOnlyARealMoveGetsATime() {

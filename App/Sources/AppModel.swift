@@ -264,7 +264,7 @@ final class AppModel: ObservableObject {
             if now.timeIntervalSince(playSavedAt) >= 60 {
                 playSavedAt = now
                 persistPosition()
-                sync.listened(book.id, at: engine.position)
+                if book.id == loadedBookID { sync.listened(book.id, at: engine.position) }
                 sync.sync()
             }
         } else {

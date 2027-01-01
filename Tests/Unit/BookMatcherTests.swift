@@ -139,6 +139,13 @@ final class BookMatcherTests: XCTestCase {
                        "a wrong check digit is no ISBN")
     }
 
+    func testASharedISBNDoesNotJoinTwoVolumes() {
+        let isbn = "9780553418026"
+        let second = remote(2, "Der Herr der Ringe, Teil 2", ["J. R. R. Tolkien"], isbn: isbn)
+        XCTAssertEqual(verdict("Der Herr der Ringe, Teil 1", "J. R. R. Tolkien", isbn: isbn, [second]), .none)
+        XCTAssertEqual(verdict("Der Herr der Ringe, Teil 2", "J. R. R. Tolkien", isbn: isbn, [second]), .sure(2))
+    }
+
     func testISBNForms() {
         XCTAssertEqual(BookMatcher.isbn13("978-0-307-88745-0"), "9780307887450")
         XCTAssertEqual(BookMatcher.isbn13("0-306-40615-2"), "9780306406157")

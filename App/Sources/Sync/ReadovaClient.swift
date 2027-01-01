@@ -126,16 +126,14 @@ struct ReadovaClient: Sendable {
     let token: String
     var timeout: TimeInterval = 15
 
-    /// "readova.example.com/" becomes "https://readova.example.com". A bare IP
-    /// address or a `.local` name gets http, because that is a home server.
+    /// "readova.example.com/" becomes "https://readova.example.com". A private
+    /// IP address or a `.local` name gets http, because that is a home server.
     static func address(from typed: String) -> URL? {
         var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains(where: \.isWhitespace) else { return nil }
         if !text.contains("://") {
             let host = text.prefix { $0 != "/" && $0 != ":" }
-            let isHome = host == "localhost" || host.hasSuffix(".local")
-                || host.allSatisfy { $0.isNumber || $0 == "." }
-            text = (isHome ? "http://" : "https://") + text
+            text = (isHome(String(host)) ? "http://" : "https://") + text
         }
         guard var parts = URLComponents(string: text),
               ["http", "https"].contains(parts.scheme?.lowercased() ?? ""),
@@ -151,6 +149,21 @@ struct ReadovaClient: Sendable {
         if let api = parts.path.range(of: "/api/v1") { parts.path.removeSubrange(api.lowerBound...) }
         while parts.path.hasSuffix("/") { parts.path.removeLast() }
         return parts.url
+    }
+
+    /// True for an address that no stranger's network lies in front of: this
+    /// phone, a `.local` or one-word name, and the private IPv4 ranges with Tailscale's.
+    /// Only there may a code or a token travel without encryption.
+    static func isHome(_ host: String) -> Bool {
+        let host = host.lowercased()
+        if host.hasSuffix(".local") || host.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard parts.count == 4, let a = parts[0], let b = parts[1], parts[2] != nil, parts[3] != nil
+        else { return false }
+        switch (a, b) {
+        case (10, _), (127, _), (192, 168), (169, 254), (172, 16...31), (100, 64...127): return true
+        default: return false
+        }
     }
 
     func list(etag: String? = nil) async throws -> Listing {

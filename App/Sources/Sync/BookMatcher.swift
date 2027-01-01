@@ -33,7 +33,13 @@ enum BookMatcher {
         title: String, author: String, isbn: String? = nil, among remotes: [Candidate]
     ) -> Verdict {
         if let isbn = isbn.flatMap(isbn13) {
-            let same = remotes.filter { $0.book.isbn13.flatMap(isbn13) == isbn }
+            // A folder name can carry the ISBN of a whole series: part 1 still
+            // never becomes part 2.
+            let volumes = Title(title).volumes
+            let same = remotes.filter {
+                $0.book.isbn13.flatMap(isbn13) == isbn
+                    && (volumes.isEmpty || $0.title.volumes.isEmpty || !volumes.isDisjoint(with: $0.title.volumes))
+            }
             if same.count == 1 { return .sure(same[0].book.id) }
         }
         let ranked = rank(title: title, author: author, among: remotes)

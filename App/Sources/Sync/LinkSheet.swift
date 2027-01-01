@@ -36,7 +36,7 @@ struct LinkSheetView: View {
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(20)
         .preferredColorScheme(.dark)
-        .task {
+        .task(id: sync.state.books) {
             let (title, author, remotes) = (book.title, book.author, sync.state.books)
             likely = await Task.detached {
                 BookMatcher.rank(
@@ -72,13 +72,13 @@ struct LinkSheetView: View {
                 section("Likely")
                 ForEach(suggested) { row($0, isLinked: false) }
             }
-            section("All e-books")
         }
         let rest = found
-        if rest.isEmpty {
-            note(sync.state.books.isEmpty
-                ? "The server has no books yet. Open one on your e-reader and sync it."
-                : "Nothing matches.")
+        if query.isEmpty, !rest.isEmpty { section("All e-books") }
+        if sync.state.books.isEmpty {
+            note("The server has no books yet. Open one on your e-reader and sync it.")
+        } else if rest.isEmpty, !query.isEmpty {
+            note("Nothing matches.")
         }
         ForEach(rest) { row($0, isLinked: $0.id == linkedID) }
     }
