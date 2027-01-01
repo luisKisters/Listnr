@@ -72,6 +72,29 @@ final class LoadBookTests: XCTestCase {
         XCTAssertEqual(model.engine.position, 60, "the wait for the first book must not reload anything")
     }
 
+    func testAMissingFileThatComesBackLoads() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        store = ListnrStore(inMemory: true, seedSamples: false)
+        let folder = store.addFolder(try FolderSource.make(from: directory))
+        let book = IndexedBook(relativePath: "chapters.m4b", fileSize: 1, title: "Back", author: "", duration: 50)
+        store.apply(Reconciliation(added: [book]), folderID: folder.id)
+        store.apply(Reconciliation(missing: [book.id]), folderID: folder.id)
+
+        let model = makeModel()
+        for _ in 0..<100 where model.isScanning { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNotNil(model.playbackNotice, "a dead play button says why")
+
+        let fixture = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "chapters", withExtension: "m4b"))
+        try FileManager.default.copyItem(at: fixture, to: directory.appendingPathComponent("chapters.m4b"))
+        model.rescanSources(force: true)
+        for _ in 0..<100 where model.playbackNotice != nil { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(model.playbackNotice)
+        XCTAssertGreaterThan(model.engine.duration, 0)
+    }
+
     func testTheChapterFollowsTheAudio() throws {
         let model = makeModel()
         let engine = try XCTUnwrap(model.engine as? MockEngine)

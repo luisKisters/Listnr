@@ -212,8 +212,12 @@ final class AppModel: ObservableObject {
         loadedBookID = nil
         // A book that did not load must not leave the old one playing under its name.
         defer { if loadedBookID == nil { target?.stop() } }
-        guard let book = currentBook, book.hasAudio, !book.isMissing,
-              let url = book.audioURL else { return }
+        guard let book = currentBook, book.hasAudio else { return }
+        guard !book.isMissing else {
+            playbackNotice = "This file is missing from its folder."
+            return
+        }
+        guard let url = book.audioURL else { return }
 
         if let folderID = book.sourceFolderID, let folder = store.folder(id: folderID) {
             do {
@@ -544,6 +548,8 @@ final class AppModel: ObservableObject {
             self.isScanning = false
             self.rescanTask = nil
             self.adoptFirstBookIfIdle()
+            // A file that was missing can be back.
+            if self.loadedBookID == nil { self.loadCurrentBook(into: self.engine) }
             self.sync.sync()
         }
     }
