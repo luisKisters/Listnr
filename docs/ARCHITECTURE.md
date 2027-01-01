@@ -53,7 +53,8 @@ transcribed while the user stares at the screen. Four mechanisms, in order of wh
 
 Two rules make it survivable:
 
-- **Checkpoint per chunk.** Audio is transcribed in 5-minute windows; every finished window is
+- **Checkpoint per chunk.** Audio is transcribed in 10-minute windows with
+  4 s overlap; every finished window is
   written to `Application Support/Transcripts/<bookID>.partial.json`. The job can be killed at any
   instant, so the partial file *is* the feature — a restart continues from `nextOffset`. Only the
   last window promotes it to `<bookID>.json`. "Stop" keeps the checkpoint; it is a pause.
@@ -61,8 +62,8 @@ Two rules make it survivable:
   without an entitlement Listnr does not have, and the ANE is available while the phone is locked.
 
 Recognition is FluidAudio's Parakeet TDT v3 (Core ML, on-device, 460 MB downloaded once per phone).
-`Transcriber` is an actor with no UI and no SwiftData, like `LibraryIndexer`; `TranscriptionJob`
-(`@MainActor`) owns the one running job and every scheduler path. Nothing leaves the device.
+`Transcriber` is an actor with no UI and no SwiftData, like `LibraryIndexer`; `AppModel`
+owns the one running job and every scheduler path. Nothing leaves the device.
 
 ## Reading sync
 

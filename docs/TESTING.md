@@ -11,8 +11,9 @@ Written during implementation, per acceptance criterion — never retrofitted.
 
 Both run on the iPhone 17 Pro simulator with deterministic inputs: `-uitest` forces the
 in-memory store and the fixed sample library, `-mockengine` swaps AVFoundation for the
-deterministic engine. No test depends on wall-clock time or the internet, except the speech model
-tests below; the sync tests talk to a mock server on 127.0.0.1. Covers are gradient placeholders.
+deterministic engine. No test needs the internet, except the speech model tests below; the sync
+tests talk to a mock server on 127.0.0.1. `AudioPlayerEngineTests`, `LoadBookTests` and the sync
+tests wait in real time, each for a few seconds at most. Covers are gradient placeholders.
 
 `-scanfixture` gives the Scan tab a fixed page image and transcript, because the simulator has no
 camera. `-modeldownloading` and `-preparing` pin those two Scan states for screenshots.

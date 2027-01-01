@@ -35,10 +35,6 @@ Checked before re-proposing anything below.
   entitlement, which Listnr does not have. Core ML runs `.cpuAndNeuralEngine` instead, and the ANE
   is available while the phone is locked, so Parakeet has what it needs. Revisit only if ANE
   throughput turns out to be the limiter on a real book.
-- **Chunk overlap and dedupe for transcription** — dropped, not deferred. Windows are 5 minutes
-  and do not overlap, so a word cut on a boundary costs one bad token per 300 s. The scan matcher
-  is a shingle matcher and tolerates that. Overlap would buy a token and cost a whole
-  deduplication pass; that trade is not worth making.
 - **Deleting a transcript when a book row goes** — nothing to hook. The library never deletes book
   rows: a vanished file is marked `isMissing` so notes and position survive, and `removeFolder`
   keeps its books for the same reason. Deleting the transcript on `isMissing` would throw away

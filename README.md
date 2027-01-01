@@ -56,9 +56,11 @@ Working today:
 - **Background audio** — AVAudioSession + MPRemoteCommandCenter (verify on a real device).
 - **Scan** — first tap "Download the model" (460 MB, once); the app then makes a transcript of the
   audiobook on the phone. For later books, tap "Prepare this book". Preparation continues while the
-  phone is locked and resumes if it stops. Then the camera reads a page, Vision OCR (English and
+  phone is locked. If it stops, it continues from the last saved part. Then the camera reads a page, Vision OCR (English and
   German) reads the words, and the app matches them against the transcript to move the audio
   there. No EPUB is needed.
+- **Reading sync** (optional) — the app and KOReader offer each other their place in a book, through
+  a Readova server that you run.
 
 Not proven on a real iPhone yet: the camera and the locked-phone parts of Scan. The open
 checklist is in [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md).
@@ -110,8 +112,8 @@ violet `#8B5CF6`.
 ## Layout
 
 ```
-App/Sources/      Kit (engine, models, math) · Library · Player · Import · Store · Scan · Transcript · Construction · Theme
-App/Resources/    Assets.xcassets (app icon)
+App/Sources/      Kit (engine, models, math) · Library · Player · Import · Store · Scan · Transcript · Sync · Construction · Theme
+App/Resources/    Assets.xcassets (app icon), PrivacyInfo.xcprivacy
 Fixtures/         generated audio: sine waves for the sample library, synthetic speech for the transcriber test
 Tests/Unit  UI/   XCTest suites
 docs/             DESIGN · PRODUCT · ARCHITECTURE · plans · reports · mockups · assets
