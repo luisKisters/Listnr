@@ -11,7 +11,7 @@ struct SyncCard: View {
     var body: some View {
         if let (offer, target) = sync.offer(for: book.id) {
             card(
-                SyncText.headline(offer, target: target, from: model.engine.position),
+                SyncText.headline(offer, target: target, from: model.position),
                 [SyncText.place(offer, target: target, in: book, now: Date()),
                  offer.bothMoved
                     ? "You listened here since. \(SyncText.way(target))" : SyncText.way(target)],
