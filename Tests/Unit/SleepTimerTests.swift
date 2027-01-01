@@ -92,6 +92,17 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertFalse(engine.isPlaying)
     }
 
+    func testATimerThatEndsDuringANoteKeepsTheBookPaused() {
+        let engine = makePlaying()
+        let model = AppModel(store: ListnrStore(inMemory: true, seedSamples: true), engine: engine)
+        engine.play()
+        engine.armSleepTimer(minutes: 15)
+        model.beginNoteCapture()
+        engine.advance(by: 15 * 60 + 1)
+        model.cancelNoteCapture()
+        XCTAssertFalse(engine.isPlaying)
+    }
+
     func testRemainingIsNilWhenNoTimerRuns() {
         let engine = makePlaying()
         XCTAssertNil(engine.sleepRemaining)
@@ -237,13 +248,32 @@ final class AudioPlayerEngineTests: XCTestCase {
         XCTAssertFalse(engine.isPlaying)
     }
 
-    func testUnpluggedHeadphonesPause() {
-        engine.play()
+    private func unplugHeadphones() {
         NotificationCenter.default.post(
             name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
                 AVAudioSessionRouteChangeReasonKey:
                     AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
             ])
+    }
+
+    func testUnpluggedHeadphonesPause() {
+        engine.play()
+        unplugHeadphones()
         XCTAssertFalse(engine.isPlaying)
+    }
+
+    func testHeadphonesUnpluggedDuringANoteKeepTheBookPaused() {
+        let model = AppModel(store: ListnrStore(inMemory: true, seedSamples: true), engine: engine)
+        engine.play()
+        model.beginNoteCapture()
+        unplugHeadphones()
+        model.saveNote(text: "Astrophage")
+        XCTAssertFalse(engine.isPlaying, "nothing plays aloud on the speaker")
+    }
+
+    func testAPlayerThatBreaksOffKeepsThePlace() async throws {
+        engine.audioPlayerDidFinishPlaying(AVAudioPlayer(), successfully: false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(engine.position, 40)
     }
 }

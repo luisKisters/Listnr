@@ -103,6 +103,7 @@ final class AppModel: ObservableObject {
         }
 
         self.engine.onChange = { [weak self] in self?.engineChanged() }
+        self.engine.onForcedPause = { [weak self] in self?.resumeAfterNote = false }
 
         foregroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
@@ -161,9 +162,9 @@ final class AppModel: ObservableObject {
 
     private func openInPlayer(_ book: Book) {
         if book.id != currentBookID {
+            persistPosition()
             // Also ends a wait for the end of a call: it was for the old book.
             engine.pause()
-            persistPosition()
             currentBookID = book.id
             loadCurrentBook(into: engine)
         }

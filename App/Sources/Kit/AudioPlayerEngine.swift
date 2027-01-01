@@ -20,6 +20,7 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
     @Published private(set) var sleepDeadline: Date?
     @Published private(set) var sleepArmedMinutes: Int?
     var onChange: (() -> Void)?
+    var onForcedPause: (() -> Void)?
 
     var sleepRemaining: TimeInterval? {
         sleepDeadline.map { $0.timeIntervalSinceNow }
@@ -90,7 +91,10 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
             let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
                 .flatMap(AVAudioSession.RouteChangeReason.init)
             guard reason == .oldDeviceUnavailable else { return }
-            MainActor.assumeIsolated { self?.pause() }
+            MainActor.assumeIsolated {
+                self?.pause()
+                self?.onForcedPause?()
+            }
         })
     }
 
@@ -281,6 +285,7 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
         sleepDeadline = nil
         sleepArmedMinutes = nil
         resumeAfterInterruption = false
+        onForcedPause?()
         if isPlaying {
             pause()
         } else {
@@ -299,7 +304,8 @@ extension AudioPlayerEngine: AVAudioPlayerDelegate {
             guard let self else { return }
             self.isPlaying = false
             self.syncTicker()
-            self.position = self.duration
+            // False when the sound broke off: then the place is where it stood.
+            if flag { self.position = self.duration }
             self.emit()
         }
     }
