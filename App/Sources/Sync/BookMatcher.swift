@@ -102,6 +102,8 @@ enum BookMatcher {
             var words: [String]
             var allWords: [String]
             var volumes: Set<Int>
+            /// Stood in brackets, like a series behind the title.
+            var isAside = false
         }
 
         var parts: [Part] = []
@@ -111,10 +113,10 @@ enum BookMatcher {
             var pieces: [String] = []
             for match in text.matches(of: /[(\[{]([^)\]}]*)[)\]}]/) { pieces.append(String(match.1)) }
             text.replace(/[(\[{][^)\]}]*[)\]}]/, with: " ")
-            pieces.insert(
-                contentsOf: text.split(separator: /\s*[:|;]\s*|\s+-+\s+/).map(String.init), at: 0)
+            let open = text.split(separator: /\s*[:|;]\s*|\s+-+\s+/).map(String.init)
+            pieces.insert(contentsOf: open, at: 0)
 
-            for piece in pieces {
+            for (i, piece) in pieces.enumerated() {
                 let (rest, volumes) = Self.takeVolumes(from: piece)
                 let all = tokens(rest).filter { !noise.contains($0) }
                 let words = all.filter { !filler.contains($0) }
@@ -132,7 +134,9 @@ enum BookMatcher {
                 if parts.count == 1, parts[0].words.isEmpty {
                     parts = [Part(words: words, allWords: all, volumes: volumes.union(parts[0].volumes))]
                 } else {
-                    parts.append(Part(words: words.isEmpty ? all : words, allWords: all, volumes: volumes))
+                    parts.append(Part(
+                        words: words.isEmpty ? all : words, allWords: all, volumes: volumes,
+                        isAside: i >= open.count))
                 }
             }
             // "A Novel", "Thriller" and friends only count when they are the title.
@@ -142,10 +146,17 @@ enum BookMatcher {
 
         var volumes: Set<Int> { parts.reduce(into: []) { $0.formUnion($1.volumes) } }
 
+        /// "Dune: Dune Messiah (Band 2)" starts with a series, so "Dune" alone
+        /// may be another volume. "Dune Messiah (Dune 2)" starts with its title.
+        var startsWithSeries: Bool {
+            parts.dropFirst().contains { !$0.volumes.isEmpty && (!$0.isAside || $0.words == parts[0].words) }
+        }
+
         private static func takeVolumes(from piece: String) -> (String, Set<Int>) {
             var text = piece
             var found = Set<Int>()
-            text.replace(/\b(?:of|von)\s+\d+\b/, with: " ")
+            // "Part 1 of 2", but not "The Best Stories of 2021".
+            text.replace(/\b(?:of|von)\s+\d{1,2}\b/, with: " ")
             let list = /(?:[0-9]{1,3}|[a-z]+)(?:\s*(?:&|\+|-|,|und|and|bis|to)\s*(?:[0-9]{1,3}))*/
             let word = /\b(?:teil|band|bd|buch|book|part|pt|vol|volume|folge|episode|nr|no|number)\b\.?\s*/
             while let match = text.firstMatch(of: Regex { word; Capture { list } }) {
@@ -213,6 +224,8 @@ enum BookMatcher {
                 let lone = vb.isEmpty ? pa.volumes : va.isEmpty ? pb.volumes : []
                 if !lone.isEmpty { score = lone == [1] ? min(score, 0.7) : 0 }
                 if !va.isEmpty, !vb.isEmpty, va != vb { score = min(score, 0.7) }
+                if va.isEmpty, j == 0, b.startsWithSeries { score = min(score, 0.7) }
+                if vb.isEmpty, i == 0, a.startsWithSeries { score = min(score, 0.7) }
                 best = max(best, score)
             }
         }

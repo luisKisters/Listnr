@@ -61,6 +61,14 @@ final class BookMatcherTests: XCTestCase {
             ("Verbrechen", "Ferdinand von Schirach", "Schuld: Stories", ["Ferdinand von Schirach"], .none),
             // one file of a split audiobook: ask
             ("Der Schwarm, Teil 1", "Frank Schätzing", "Der Schwarm", ["Frank Schätzing"], .unsure),
+            // a series alone is no volume: ask, but not when the title comes first
+            ("Der Herr der Ringe (Ungekürzt)", "J.R.R. Tolkien",
+             "Der Herr der Ringe: Die zwei Türme (Band 2)", ["J.R.R. Tolkien"], .unsure),
+            ("Mistborn", "Brandon Sanderson",
+             "Mistborn: The Well of Ascension (Mistborn, 2)", ["Brandon Sanderson"], .unsure),
+            ("Das Känguru-Manifest", "Marc-Uwe Kling",
+             "Das Känguru-Manifest (Die Känguru-Werke 2)", ["Marc-Uwe Kling"], .sure),
+            ("The Best Short Stories of 2021", "Ed Smith", "The Best Short Stories of 2022", ["Ed Smith"], .unsure),
             // numbers that are the title
             ("1984", "George Orwell", "1984", ["George Orwell"], .sure),
             ("Catch-22", "Joseph Heller", "Catch 22", ["Joseph Heller"], .sure),

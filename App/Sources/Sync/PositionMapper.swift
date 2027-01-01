@@ -85,15 +85,16 @@ enum PositionMapper {
             found.min { abs(time($0) - guess) < abs(time($1) - guess) }
         }
         /// "Chapter 3" exists once per part, so a number has to be plausible.
-        func plausible(_ chapter: Chapter?) -> Chapter? {
-            chapter.flatMap { abs(time($0) - guess) <= duration * 0.25 ? $0 : nil }
+        func plausible(_ chapter: Chapter?, within share: Double = 0.25) -> Chapter? {
+            chapter.flatMap { abs(time($0) - guess) <= duration * share ? $0 : nil }
         }
 
         let label = Label(remote.title ?? "")
         let labels = chapters.map { Label($0.title) }
         if !label.name.isEmpty {
             let named = chapters.indices.filter { labels[$0].name == label.name }.map { chapters[$0] }
-            if named.count == 1 { return named[0] }
+            // An e-book can have a "Conclusion" per part where the audio has one.
+            if named.count == 1, let hit = plausible(named[0], within: 0.5) { return hit }
             if let hit = plausible(nearest(named)) { return hit }
         }
         if let number = label.number {

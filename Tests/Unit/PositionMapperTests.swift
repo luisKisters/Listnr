@@ -106,6 +106,20 @@ final class PositionMapperTests: XCTestCase {
         }
     }
 
+    /// Every part of the e-book ends with a "Conclusion", the audio has one.
+    func testALoneNameAtTheOtherEndIsIgnored() {
+        let chapters = [
+            Chapter(id: 0, title: "Beginnings", start: 0, duration: 950),
+            Chapter(id: 1, title: "Conclusion", start: 950, duration: 50),
+        ]
+        func found(near guess: TimeInterval) -> Int? {
+            PositionMapper.matchingChapter(
+                for: RemoteChapter(title: "Conclusion", fraction: 0), in: chapters, near: guess, duration: 1000)?.id
+        }
+        XCTAssertNil(found(near: 300))
+        XCTAssertEqual(found(near: 900), 1)
+    }
+
     /// Part one and part two both have a "Chapter 1".
     func testARepeatedNumberTakesThePlausibleOne() {
         let audio = [("Chapter 1", 100.0), ("Chapter 2", 150), ("Chapter 1", 100), ("Chapter 2", 150)]
