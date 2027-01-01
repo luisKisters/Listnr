@@ -20,13 +20,16 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
     @Published private(set) var sleepDeadline: Date?
     @Published private(set) var sleepArmedMinutes: Int?
     var onChange: (() -> Void)?
+    var onForcedPause: (() -> Void)?
 
     var sleepRemaining: TimeInterval? {
         sleepDeadline.map { $0.timeIntervalSinceNow }
     }
 
     /// `nonisolated(unsafe)`: written once in `init`, read once in `deinit`.
-    private nonisolated(unsafe) var activeObserver: (any NSObjectProtocol)?
+    private nonisolated(unsafe) var observers: [any NSObjectProtocol] = []
+    /// True while a call or an alarm holds the audio of a book that was playing.
+    private var resumeAfterInterruption = false
 
     override init() {
         super.init()
@@ -34,17 +37,16 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
         registerRemoteCommands()
         // Coming back from a suspension is the other moment the deadline can
         // be overdue — the ticker was not running while we were away.
-        activeObserver = NotificationCenter.default.addObserver(
+        observers.append(NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.fireSleepIfDue() }
-        }
+        })
+        observeAudioSession()
     }
 
     deinit {
-        if let activeObserver {
-            NotificationCenter.default.removeObserver(activeObserver)
-        }
+        observers.forEach(NotificationCenter.default.removeObserver)
     }
 
     // MARK: session + remote
@@ -58,6 +60,44 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
             // Playback still works in the foreground; background audio may not.
             NSLog("Listnr: audio session setup failed: \(error.localizedDescription)")
         }
+    }
+
+    /// The system stops the sound on its own for a call or when the headphones
+    /// go. Without these two the engine would still say it plays.
+    private func observeAudioSession() {
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+                .flatMap(AVAudioSession.InterruptionType.init)
+            let options = AVAudioSession.InterruptionOptions(
+                rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if type == .began {
+                    let wasPlaying = self.isPlaying
+                    self.pause()
+                    self.resumeAfterInterruption = wasPlaying
+                } else if type == .ended {
+                    // A sleep timer that ran out during the call wins.
+                    self.fireSleepIfDue()
+                    if self.resumeAfterInterruption, options.contains(.shouldResume) { self.play() }
+                    self.resumeAfterInterruption = false
+                }
+            }
+        })
+        observers.append(center.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                .flatMap(AVAudioSession.RouteChangeReason.init)
+            guard reason == .oldDeviceUnavailable else { return }
+            MainActor.assumeIsolated {
+                self?.pause()
+                self?.onForcedPause?()
+            }
+        })
     }
 
     private var remoteHandlers: [Any] = []
@@ -115,6 +155,8 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
         player = p
         duration = p.duration
         position = min(max(startPosition, 0), p.duration)
+        p.currentTime = position
+        resumeAfterInterruption = false
         self.speed = speed
         isPlaying = false
         // A timer armed before the book loaded keeps running.
@@ -123,15 +165,22 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
     }
 
     func play() {
-        guard !isPlaying else { return }
-        player?.rate = Float(speed)
-        player?.play()
+        guard !isPlaying, let player else { return }
+        // A finished book starts over; there is nothing left to play.
+        if position >= player.duration { player.currentTime = 0 }
+        player.rate = Float(speed)
+        // Refused while a call holds the audio: then the book is not playing.
+        guard player.play() else { return }
+        // A pause before the first tick must not save the old end again.
+        position = player.currentTime
+        resumeAfterInterruption = false
         isPlaying = true
         syncTicker()
         emit()
     }
 
     func pause() {
+        resumeAfterInterruption = false
         guard isPlaying else { return }
         player?.pause()
         player?.rate = Float(speed)
@@ -182,15 +231,15 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
         emit()
     }
 
+    /// Lets go of the book. The sleep timer keeps running for the next one.
     func stop() {
-        stopTicker()
         player?.stop()
         player = nil
+        resumeAfterInterruption = false
         isPlaying = false
         position = 0
         duration = 0
-        sleepDeadline = nil
-        sleepArmedMinutes = nil
+        syncTicker()
         emit()
     }
 
@@ -221,7 +270,8 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
     }
 
     private func tick() {
-        if let player { position = player.currentTime }
+        // At the end the player falls back to 0; the finished place must stay.
+        if isPlaying, let player { position = player.currentTime }
         if fireSleepIfDue() { return }
         emit()
     }
@@ -236,6 +286,8 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
         }
         sleepDeadline = nil
         sleepArmedMinutes = nil
+        resumeAfterInterruption = false
+        onForcedPause?()
         if isPlaying {
             pause()
         } else {
@@ -244,9 +296,6 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
         }
         return true
     }
-
-    /// Called by the store after state changes worth persisting.
-    nonisolated static let saveHintInterval: TimeInterval = 5
 
     private func emit() { onChange?() }
 }
@@ -257,7 +306,8 @@ extension AudioPlayerEngine: AVAudioPlayerDelegate {
             guard let self else { return }
             self.isPlaying = false
             self.syncTicker()
-            self.position = self.duration
+            // False when the sound broke off: then the place is where it stood.
+            if flag { self.position = self.duration }
             self.emit()
         }
     }

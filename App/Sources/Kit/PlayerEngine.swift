@@ -18,6 +18,9 @@ protocol PlayerEngine: AnyObject, ObservableObject {
     var sleepArmedMinutes: Int? { get }
     /// Fired on every state change worth repainting from.
     var onChange: (() -> Void)? { get set }
+    /// Fired when the headphones go or the sleep timer runs out, also while
+    /// paused: from then on only a tap may start the book again.
+    var onForcedPause: (() -> Void)? { get set }
 
     func load(url: URL, startPosition: TimeInterval, speed: Double) throws
     func play()
@@ -43,6 +46,7 @@ final class MockEngine: PlayerEngine, ObservableObject {
     private(set) var sleepDeadline: Date?
     private(set) var sleepArmedMinutes: Int?
     var onChange: (() -> Void)?
+    var onForcedPause: (() -> Void)?
 
     /// The clock the sleep deadline is measured against. `advance(by:)` moves
     /// it, so tests never wait on wall time.
@@ -93,8 +97,6 @@ final class MockEngine: PlayerEngine, ObservableObject {
     func stop() {
         isPlaying = false
         position = 0
-        sleepDeadline = nil
-        sleepArmedMinutes = nil
         emit()
     }
 
@@ -129,6 +131,7 @@ final class MockEngine: PlayerEngine, ObservableObject {
         sleepDeadline = nil
         sleepArmedMinutes = nil
         isPlaying = false
+        onForcedPause?()
         return true
     }
 
