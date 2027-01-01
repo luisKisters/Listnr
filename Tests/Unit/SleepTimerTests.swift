@@ -179,6 +179,29 @@ final class AudioPlayerEngineTests: XCTestCase {
         XCTAssertFalse(engine.isPlaying)
     }
 
+    func testACallDoesNotBringBackTheOldBook() throws {
+        let store = ListnrStore(inMemory: true, seedSamples: true)
+        let model = AppModel(store: store, engine: engine)
+        let other = UUID()
+        store.apply(
+            Reconciliation(added: [IndexedBook(
+                id: other, relativePath: "gone.m4b", fileSize: 1, title: "Gone", author: "", duration: 50)]),
+            folderID: UUID())
+        engine.play()
+        interrupt(.began)
+        model.openBook(other)
+        interrupt(.ended, resume: true)
+        XCTAssertFalse(engine.isPlaying)
+    }
+
+    func testAStartedOverBookPausedAtOnceIsAtTheStart() throws {
+        engine.armSleepTimer(minutes: 15)
+        try load(at: 96)
+        engine.play()
+        engine.pause()
+        XCTAssertLessThan(engine.position, 5)
+    }
+
     func testPlayWithoutABookStaysPaused() {
         engine.stop()
         engine.play()

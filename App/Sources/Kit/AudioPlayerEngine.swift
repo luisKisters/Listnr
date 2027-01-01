@@ -165,6 +165,8 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
         player.rate = Float(speed)
         // Refused while a call holds the audio: then the book is not playing.
         guard player.play() else { return }
+        // A pause before the first tick must not save the old end again.
+        position = player.currentTime
         resumeAfterInterruption = false
         isPlaying = true
         syncTicker()
