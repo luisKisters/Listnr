@@ -769,8 +769,8 @@ final class PositionSyncTests: XCTestCase {
     func testAnotherBooksAudioDoesNotAnswerAnOffer() async throws {
         let (model, sync, _) = await player()
         let engine = try XCTUnwrap(model.engine as? MockEngine)
-        let missing = add("Piranesi", to: model.store)
-        mock.add(id: 7, "Piranesi", ["Susanna Clarke"])
+        let missing = add("Jonathan Strange", to: model.store)
+        mock.add(id: 7, "Jonathan Strange", ["Susanna Clarke"])
         mock.read(7, fraction: 0.05, ago: 5)
         model.openBook(missing)
         await sync.syncNow()
