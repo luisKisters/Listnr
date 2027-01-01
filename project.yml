@@ -43,6 +43,10 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - com.luisKisters.Listnr.transcribe
           - com.luisKisters.Listnr.transcribe-resume
+        NSLocalNetworkUsageDescription: Listnr reaches a Readova server that runs in your home network.
+        # Plain http for .local names and IP addresses only, never for the internet.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSCameraUsageDescription: Listnr reads the page in front of the camera to find that spot in the audiobook.
     dependencies:
       - package: FluidAudio
@@ -57,6 +61,7 @@ targets:
     platform: iOS
     sources:
       - path: Tests/Unit
+      - path: Tests/Shared/MockReadova.swift
       # The indexer tests read a real m4b, so the fixtures ship in the test
       # bundle too — Bundle(for:) finds them without the host app.
       - path: Fixtures
@@ -71,7 +76,7 @@ targets:
   ListnrUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [Tests/UI]
+    sources: [Tests/UI, Tests/Shared/MockReadova.swift]
     dependencies:
       - target: Listnr
     settings:

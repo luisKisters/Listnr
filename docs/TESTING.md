@@ -6,16 +6,37 @@ Written during implementation, per acceptance criterion — never retrofitted.
 |---|---|---|
 | Unit (`ListnrTests`) | Chapter math, filtering/sort/search, note pause/resume policy, engine sleep timer, now-playing payload, formatting | `scripts/test.sh dev` |
 | UI (`ListnrUITests`) | Golden paths: tabs + construction screens, filters/search, row → player, play/pause, chapter wheel seeks, speed/sleep, note round-trip, Transcription screen both jobs | `scripts/test.sh full` |
+| Sync (`PositionSyncTests`, `SyncUITests`) | Every situation of the reading sync over real HTTP against `Tests/Shared/MockReadova.swift`: who is newer, conflict, restart with unsent places, wrong clocks, 401, 429, 503, broken JSON, silence, deleted books, switching books mid-request | `scripts/test.sh dev` / `full` |
 | ASR smoke (`TranscriberSmokeTests`) | The real Parakeet models produce text and non-empty, monotonic token timings | see below — **off by default** |
 
 Both run on the iPhone 17 Pro simulator with deterministic inputs: `-uitest` forces the
 in-memory store and the fixed sample library, `-mockengine` swaps AVFoundation for the
-deterministic engine. No test depends on wall-clock time or network. Covers are picsum-free
+deterministic engine. No test depends on wall-clock time or the internet; the sync tests talk to a mock server on 127.0.0.1. Covers are picsum-free
 gradient placeholders, so tests never touch the network either.
 
 `-faketranscriber` is the third deterministic swap: it replaces the 1.2 GB Parakeet models
 with `FakeTranscriber`, which emits fixed words per window. `-model ready|missing|downloading`
 pins the Transcription screen's model job, and `-transcribed` starts with a finished transcript.
+
+`-readova <address> <token>` starts connected to a server, `-synctranscript` gives "Project Hail
+Mary" an English transcript (`SyncFixture`). `-publicdomain` swaps the
+sample library for four public domain titles a Readova demo server has.
+
+`LiveReadovaTests` (client) and `LiveReadovaUITests` (the whole way through the app) talk to a real
+Readova server with demo data and are skipped without these variables. Use a server without real
+reading data: the UI test overwrites the place of "Walden".
+
+```bash
+TEST_RUNNER_LISTNR_READOVA_URL=http://… TEST_RUNNER_LISTNR_READOVA_TOKEN=rdv_… \
+TEST_RUNNER_LISTNR_READOVA_CODE=… \
+  xcodebuild test … -only-testing:ListnrTests/LiveReadovaTests -only-testing:ListnrUITests/LiveReadovaUITests
+```
+
+`scripts/walkthrough.sh <derivedDataPath>` films that UI test into `artifacts/readova-sync/`; it
+takes the same three variables (the code is optional for the tests and works once) without the `TEST_RUNNER_` prefix. Never commit their values.
+
+If package resolution hangs without output, a hidden keychain dialog is waiting: add
+`-packageAuthorizationProvider netrc` to `xcodebuild`.
 
 ## The ASR smoke test
 

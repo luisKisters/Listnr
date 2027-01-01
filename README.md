@@ -20,6 +20,7 @@ DRM-free M4B files, captures notes stamped to the exact second, and (later) read
 paper page with on-device OCR to move every format to that position.
 
 Whispersync-style sync without Amazon. Everything runs on the device — no account, no backend.
+Optional: with your own Readova server, the audio and KOReader on a Kindle share one position.
 
 | | |
 |---|---|
@@ -28,7 +29,7 @@ Whispersync-style sync without Amazon. Everything runs on the device — no acco
 | **Audio** | AVFoundation, real chapters from asset metadata, background playback, lock-screen controls |
 | **Import** | you pick a folder; the app indexes every M4B in it and rescans on launch |
 | **OCR** | Vision, English + German (not built yet) |
-| **Backend** | none |
+| **Backend** | none; optional sync with a self-hosted Readova server |
 
 ## Status
 

@@ -25,6 +25,9 @@ final class BookRecord {
     var relativePath: String?
     var isMissing: Bool = false
     var addedAt: Date
+    // Optional, so an older store still opens: a lightweight migration.
+    var positionAt: Date?
+    var isbn: String?
 
     init(
         id: UUID, title: String, author: String, narrator: String?, hasAudio: Bool,
@@ -126,12 +129,14 @@ final class ListnrStore: ObservableObject {
     /// explicitly.
     init(
         inMemory: Bool = false,
-        seedSamples: Bool = ProcessInfo.processInfo.arguments.contains("-uitest")
+        seedSamples: Bool = ProcessInfo.processInfo.arguments.contains("-uitest"),
+        url: URL? = nil
     ) {
         self.inMemory = inMemory
         do {
             let schema = Schema([BookRecord.self, NoteRecord.self, FolderRecord.self])
-            let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
+            let config = url.map { ModelConfiguration(schema: schema, url: $0) }
+                ?? ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
             container = try ModelContainer(for: schema, configurations: [config])
             context = ModelContext(container!)
             context!.autosaveEnabled = false
@@ -216,7 +221,7 @@ final class ListnrStore: ObservableObject {
             pageCount: r.pageCount, page: r.page,
             chapters: chapters, coverFileName: r.coverFileName,
             sourceFolderID: r.sourceFolderID, relativePath: r.relativePath,
-            isMissing: r.isMissing
+            isMissing: r.isMissing, positionAt: r.positionAt, isbn: r.isbn
         )
     }
 
@@ -241,8 +246,20 @@ final class ListnrStore: ObservableObject {
 
     // MARK: mutations
 
-    func updatePosition(bookID: UUID, position: TimeInterval, speed: Double) {
+    /// The clock of `positionAt`; tests set it.
+    var now: () -> Date = Date.init
+
+    /// Moving a book stamps it with the time, because the newest place wins
+    /// when it meets the e-reader's. `at` states that time outright. A change
+    /// under a second is an engine rounding, not a listener.
+    func updatePosition(bookID: UUID, position: TimeInterval, speed: Double, at: Date? = nil) {
         guard let i = books.firstIndex(where: { $0.id == bookID }) else { return }
+        if let at {
+            books[i].positionAt = at
+        } else if abs(books[i].position - position) >= 1 {
+            books[i].positionAt = now()
+        }
+        let positionAt = books[i].positionAt
         books[i].position = position
         books[i].speed = speed
         guard let context else { return }
@@ -250,6 +267,7 @@ final class ListnrStore: ObservableObject {
         let fetch = FetchDescriptor<BookRecord>(predicate: #Predicate { $0.id == id })
         if let row = try? context.fetch(fetch).first {
             row.position = position
+            row.positionAt = positionAt
             row.speed = speed
             try? context.save()
         }
@@ -405,14 +423,16 @@ final class ListnrStore: ObservableObject {
                 folderID: folderID)
             books.append(withFolderURL(fresh, folderID: folderID))
             if let context {
-                context.insert(BookRecord(
+                let row = BookRecord(
                     id: fresh.id, title: fresh.title, author: fresh.author,
                     narrator: fresh.narrator, hasAudio: true, hasEbook: false,
                     fileName: nil, duration: fresh.duration, position: 0, speed: 1,
                     pageCount: 0, page: 0,
                     chaptersData: (try? JSONEncoder().encode(fresh.chapters)) ?? Data(),
                     coverFileName: fresh.coverFileName, sourceFolderID: folderID,
-                    relativePath: fresh.relativePath, isMissing: false, addedAt: Date()))
+                    relativePath: fresh.relativePath, isMissing: false, addedAt: Date())
+                row.isbn = fresh.isbn
+                context.insert(row)
             }
         }
 
@@ -462,6 +482,7 @@ final class ListnrStore: ObservableObject {
         row.sourceFolderID = folderID
         row.relativePath = book.relativePath
         row.isMissing = book.isMissing
+        row.isbn = book.isbn
         row.hasAudio = true
     }
 
@@ -508,7 +529,7 @@ final class ListnrStore: ObservableObject {
             return out
         }
 
-        let seeds: [Seed] = [
+        var seeds: [Seed] = [
             Seed(title: "Project Hail Mary", author: "Andy Weir", narrator: "Ray Porter",
                  fixture: "alpha", duration: 96, position: 40, speed: 1, ebook: false,
                  pages: 476, page: 0,
@@ -546,6 +567,29 @@ final class ListnrStore: ObservableObject {
                  fixture: nil, duration: 0, position: 0, speed: 1, ebook: true,
                  pages: 272, page: 148, chapters: []),
         ]
+
+        // Books a Readova demo server has too, for the film and the live test.
+        if ProcessInfo.processInfo.arguments.contains("-publicdomain") {
+            func audiobook(
+                _ title: String, _ author: String, at position: Double, _ list: [(String, Double)]
+            ) -> Seed {
+                Seed(title: title, author: author, narrator: nil, fixture: "bravo", duration: 120,
+                     position: position, speed: 1, ebook: false, pages: 0, page: 0, chapters: chapters(list))
+            }
+            seeds = [
+                audiobook("Walden", "Henry David Thoreau", at: 10, [
+                    ("Opening Credits", 2), ("Economy", 20), ("Where I Lived, and What I Lived For", 8),
+                    ("Reading", 4), ("Sounds", 7), ("Solitude", 4), ("Visitors", 5), ("The Bean-Field", 5),
+                    ("The Village", 2), ("The Ponds", 10), ("Baker Farm", 3), ("Higher Laws", 4),
+                    ("Brute Neighbors", 4), ("House-Warming", 5),
+                    ("Former Inhabitants; and Winter Visitors", 8), ("Winter Animals", 4),
+                    ("The Pond in Winter", 7), ("Spring", 9), ("Conclusion", 9),
+                ]),
+                audiobook("Dracula (Ungekürzt)", "Stoker, Bram", at: 30, [("Kapitel 1", 60), ("Kapitel 2", 60)]),
+                audiobook("Stolz und Vorurteil", "Jane Austen", at: 0, [("Kapitel 1", 50), ("Kapitel 2", 70)]),
+                audiobook("The Time Machine", "", at: 0, []),
+            ]
+        }
 
         var seeded: [Book] = []
         for s in seeds {

@@ -21,11 +21,12 @@ struct IndexedBook: Sendable, Hashable, Identifiable {
     /// File name inside `Application Support/Covers`, nil when the container
     /// carries no artwork — the typographic fallback is the view's job.
     var coverFileName: String?
+    var isbn: String?
 
     init(
         id: UUID = UUID(), relativePath: String, fileSize: Int64, title: String,
         author: String, narrator: String? = nil, duration: TimeInterval = 0,
-        chapters: [Chapter] = [], coverFileName: String? = nil
+        chapters: [Chapter] = [], coverFileName: String? = nil, isbn: String? = nil
     ) {
         self.id = id
         self.relativePath = relativePath
@@ -36,6 +37,7 @@ struct IndexedBook: Sendable, Hashable, Identifiable {
         self.duration = duration
         self.chapters = chapters
         self.coverFileName = coverFileName
+        self.isbn = isbn
     }
 }
 
@@ -163,6 +165,7 @@ actor LibraryIndexer {
         out.chapters = indexed.chapters
         out.coverFileName = indexed.coverFileName ?? book.coverFileName
         out.relativePath = indexed.relativePath
+        out.isbn = indexed.isbn
         out.sourceFolderID = folderID ?? book.sourceFolderID
         out.isMissing = false
         out.formats.insert(.audio)
@@ -249,7 +252,13 @@ actor LibraryIndexer {
         return IndexedBook(
             id: bookID, relativePath: relativePath, fileSize: size, title: title,
             author: author, narrator: narrator, duration: duration,
-            chapters: chapters, coverFileName: cover)
+            chapters: chapters, coverFileName: cover,
+            isbn: try await isbn(of: asset) ?? Self.isbn(inPath: relativePath))
+    }
+
+    /// An ISBN written into the path, e.g. "Dune 9780441013593.m4b".
+    nonisolated static func isbn(inPath path: String) -> String? {
+        path.matches(of: /97[89][-0-9]{10,14}/).lazy.compactMap { BookMatcher.isbn13(String($0.0)) }.first
     }
 
     // MARK: - metadata helpers
@@ -269,6 +278,12 @@ actor LibraryIndexer {
         let items = try await asset.loadMetadata(for: .iTunesMetadata)
         if let narrator = await iTunesValue(items, identifierSuffix: "%A9nrt") { return narrator }
         return await iTunesValue(items, identifierSuffix: "%A9wrt")
+    }
+
+    /// The free-form atom `----:com.apple.iTunes:ISBN` tagging tools write.
+    private func isbn(of asset: AVURLAsset) async throws -> String? {
+        let items = try await asset.loadMetadata(for: .iTunesMetadata)
+        return await iTunesValue(items, identifierSuffix: "isbn").flatMap(BookMatcher.isbn13)
     }
 
     /// iTunes atoms come back with a numeric key, so the four-character code is

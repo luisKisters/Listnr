@@ -16,7 +16,7 @@ Listnr: iOS, Swift 6 + SwiftUI. One book, three formats (paper / EPUB / audio), 
 | `docs/plans/` | The current plan is the newest file. Follow its validation steps and stop points. |
 | `docs/reports/` | Past status reports and reviews. History only. |
 
-Mockups: `index.html` is the entry; one HTML file per tab (`library`, `audiobook`, `reader`, `scan`); `kit.css` holds the tokens, `app.js` the behavior. Serve: `cd docs/mockups && python3 -m http.server 8123`.
+Mockups: `index.html` is the entry; one HTML file per tab (`library`, `audiobook`, `reader`, `scan`) plus `sync`; `kit.css` holds the tokens, `app.js` the behavior. Serve: `cd docs/mockups && python3 -m http.server 8123`.
 
 Every UPPERCASE `.md` under `docs/` belongs in the table above.
 

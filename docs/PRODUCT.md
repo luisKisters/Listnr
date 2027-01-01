@@ -12,7 +12,7 @@ ios
 
 ## Stack
 
-Native Swift 6 + SwiftUI, iOS 17+. Confirmed choices in docs/ARCHITECTURE.md: AVFoundation playback, SwiftData storage (CloudKit-ready), Vision OCR, own fuzzy-match module, ZIPFoundation + SwiftSoup for EPUB text. No backend for MVP; everything on-device. The mockups/ set in this repo is a design artifact only, not the product stack.
+Native Swift 6 + SwiftUI, iOS 17+. Confirmed choices in docs/ARCHITECTURE.md: AVFoundation playback, SwiftData storage (CloudKit-ready), Vision OCR, own fuzzy-match module, ZIPFoundation + SwiftSoup for EPUB text. No backend of our own; everything on-device. The one exception is optional: a Readova server the user hosts (see Reading sync). The mockups/ set in this repo is a design artifact only, not the product stack.
 
 ## Users
 
@@ -53,6 +53,12 @@ V0 = Player + Notes (pencil on the player's right rail → sheet; opening pauses
 - Xcode signed in with the paid Developer team; direct device install via Xcode (no TestFlight needed).
 - Stack stays native SwiftUI (React Native considered and rejected: existing tested base, native audio/lock-screen/Vision needs).
 
+### Reading sync with the e-reader (2026-12-25)
+- The audio and KOReader on the Kindle share one position through **Readova**, a server the user runs. Optional: without it nothing changes and nothing leaves the phone. Contract: `spec/positions` in the Readova repository.
+- What is sent: per linked book the time, percentage, chapter and about 40 spoken words at the position. Never audio, notes or the library list.
+- Listnr never moves the audio by itself. It offers the jump, says how the place was found (words, chapter, percentage), and "Back" undoes it. "Stay here" and "Back" count as a new, newest position.
+- E-books are matched by ISBN, then title plus author. Certain ones link by themselves, likely ones are asked, the rest is chosen by hand. A choice by hand is never overwritten.
+
 ### App structure (confirmed 2026-08-21)
 Four bottom tabs: **Library · Audiobook · Reader · Scan**.
 - Library = everything (all titles, any format), with filters (audiobooks / ebooks / paired / in progress).
@@ -86,7 +92,7 @@ Four bottom tabs: **Library · Audiobook · Reader · Scan**.
 - Text↔time alignment map: v1 chapter matching + linear interpolation; later forced alignment via on-device ASR for word-level sync. Candidate library: FluidAudio (FluidInference, Swift, CoreML Parakeet ASR + VAD + diarization, on-device) to transcribe the audiobook — then OCR'd page text can match against the transcript directly, even without a paired EPUB. Evaluate against WhisperKit; pick one ASR stack for both voice notes and alignment.
 - Read-along mode: EPUB text highlighted in sync with audio. Luis explicitly wants this as an Audible-style "Listen / Read & Listen" toggle in the player (confirmed 2026-08-21, "feature für später" — not V0).
 - Scan → save matched paragraph as a highlight, not just jump.
-- KOReader / Apple Books handoff: export progress + highlights (Markdown/JSON); maybe KOReader sync-server protocol.
+- KOReader / Apple Books handoff: export highlights (Markdown/JSON). Progress is done, see Reading sync.
 
 **TTS (ebook → audiobook)**
 - On-device neural TTS (Kokoro via MLX/CoreML; AVSpeechSynthesizer as fallback) for EPUBs without an audiobook.
@@ -112,7 +118,7 @@ No real book files, covers, or user data in the repo yet. Mockups must use clear
 
 1. Capture beats everything: a thought must be saved in under two seconds from a locked phone.
 2. One book, one position: every feature reinforces the shared-progress model across formats.
-3. On-device and file-based: user owns the files; no accounts, no cloud dependency for core use.
+3. On-device and file-based: user owns the files; no accounts, no cloud dependency for core use. Readova is self-hosted and optional.
 4. Ship the smallest daily-usable slice first; architecture may scale but never delays the MVP.
 5. Native to the platform: iOS affordances (App Intents, widgets, lock screen) over custom re-inventions.
 

@@ -8,7 +8,12 @@ struct ListnrApp: App {
     init() {
         let uiTest = ProcessInfo.processInfo.arguments.contains("-uitest")
         let store = ListnrStore(inMemory: uiTest)
+        #if DEBUG
+        let sync = uiTest ? SyncFixture.sync(store: store) : nil
+        let model = AppModel(store: store, sync: sync)
+        #else
         let model = AppModel(store: store)
+        #endif
         _model = StateObject(wrappedValue: model)
         Self.registerBackgroundTasks(model: model)
     }
@@ -32,6 +37,7 @@ struct ListnrApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(model.sync)
                 .tint(Theme.accent)
                 .preferredColorScheme(.dark)
         }
