@@ -11,6 +11,9 @@ struct BookLink: Codable, Equatable, Sendable {
     var byHand: Bool
     /// The newest server `ts` Listnr has dealt with; `base_ts` of the contract.
     var seen: Int?
+    /// The `ts` this phone wrote last, kept before the answer: a lost answer
+    /// must not make the phone's own place look like another device's.
+    var sent: Int?
     var offer: Offer?
     /// The server no longer has this book.
     var isGone = false
@@ -145,7 +148,12 @@ final class PositionSync: ObservableObject {
     }
 
     private func adopt(_ fresh: ReadovaClient) {
-        if state.server != fresh.base { state = State() }
+        if state.server != fresh.base {
+            state = State()
+            suggestions = [:]
+            target = nil
+            lastQuestion = []
+        }
         state.server = fresh.base
         keychain.write(fresh.token)
         client = fresh
@@ -230,8 +238,10 @@ final class PositionSync: ObservableObject {
     /// The user went there: the audio now stands where the reader stood then.
     func accepted(_ bookID: UUID, from old: TimeInterval, to time: TimeInterval) {
         guard let offer = state.links[bookID]?.offer, let book = book(bookID) else { return }
-        // Overwritten on the server meanwhile: then this is a new decision.
-        let isNewest = offer.position.ts >= state.links[bookID]?.seen ?? 0
+        // Overwritten on the server meanwhile, or about to be: then this is a
+        // new decision.
+        let newest = max(state.links[bookID]?.seen ?? 0, book.positionAt.map(serverSeconds) ?? 0)
+        let isNewest = offer.position.ts >= newest
         store.updatePosition(
             bookID: bookID, position: time, speed: book.speed,
             at: isNewest ? phoneDate(offer.position.ts) : store.now())
@@ -430,6 +440,10 @@ final class PositionSync: ObservableObject {
 
     private func consider(_ remote: RemotePosition, for bookID: UUID) {
         guard let link = state.links[bookID], remote.ts > link.seen ?? 0 else { return }
+        if remote.ts == link.sent {
+            state.links[bookID]?.seen = remote.ts
+            return
+        }
         let own = book(bookID)?.positionAt.map(serverSeconds) ?? 0
         let bothMoved = link.seen.map { own > $0 } ?? false
         state.links[bookID]?.seen = remote.ts
@@ -454,6 +468,8 @@ final class PositionSync: ObservableObject {
         let write = PositionMapper.write(
             position: book.position, chapters: book.chapters, duration: book.duration,
             words: words, ts: ts, baseTs: link.seen)
+        state.links[bookID]?.sent = ts
+        save()
         do {
             let reply = try await client.write(write, bookID: link.remoteID)
             guard isCurrent(client), state.links[bookID]?.remoteID == link.remoteID else { return }

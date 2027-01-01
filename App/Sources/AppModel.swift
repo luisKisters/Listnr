@@ -129,7 +129,7 @@ final class AppModel: ObservableObject {
         backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncOnClose() }
+            MainActor.assumeIsolated { self?.syncInBackground() }
         }
         rescanSources()
         if openNoteOnLaunch {
@@ -268,8 +268,9 @@ final class AppModel: ObservableObject {
                 sync.sync()
             }
         } else {
-            persistPosition()
-            if wasPlaying { sync.sync() }
+            // The pause may come from the lock screen, and a silent app is
+            // suspended at once.
+            if wasPlaying { syncInBackground() } else { persistPosition() }
         }
         wasPlaying = engine.isPlaying
     }
@@ -302,8 +303,9 @@ final class AppModel: ObservableObject {
         if id == loadedBookID { engine.seek(to: old) }
     }
 
-    /// iOS gives a closing app a few seconds, enough for one small request.
-    private func syncOnClose() {
+    /// iOS gives an app that closes or falls silent a few seconds, enough for
+    /// one small request.
+    private func syncInBackground() {
         persistPosition()
         guard sync.isConnected else { return }
         let app = UIApplication.shared

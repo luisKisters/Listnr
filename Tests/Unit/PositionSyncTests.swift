@@ -297,6 +297,41 @@ final class PositionSyncTests: XCTestCase {
         XCTAssertEqual(position(store, id), 300)
     }
 
+    /// The server has the place, the phone never heard back and listened on.
+    func testTheOwnPlaceIsNoOfferAfterALostAnswer() async {
+        let (store, sync, id) = await settled()
+        listen(store, id, to: 300)
+        mock.losesWriteAnswer = true
+        await sync.syncNow()
+        XCTAssertEqual(sync.status, .failed(.slow))
+        XCTAssertEqual(mock.position(of: 7)?["fraction"] as? Double, 0.3)
+        mock.losesWriteAnswer = false
+        pass(600)
+        listen(store, id, to: 800)
+        await sync.syncNow()
+        XCTAssertNil(sync.state.links[id]?.offer)
+        XCTAssertEqual(mock.position(of: 7)?["fraction"] as? Double, 0.8)
+    }
+
+    /// The jump is newer than the write that is still on its way.
+    func testAJumpDuringAWriteIsSentToo() async {
+        let (store, sync, id) = await settled()
+        mock.read(7, fraction: 0.5)
+        await sync.syncNow()
+        XCTAssertNotNil(sync.offer(for: id))
+        pass(60)
+        listen(store, id, to: 110)
+        mock.delay = 0.2
+        async let running: Void = sync.syncNow()
+        try? await Task.sleep(for: .milliseconds(300))
+        pass(5)
+        sync.accepted(id, from: 110, to: 500)
+        mock.delay = 0
+        await running
+        await sync.syncNow()
+        XCTAssertEqual(mock.position(of: 7)?["fraction"] as? Double, 0.5)
+    }
+
     /// The reader wrote after our GET, and our own later place replaced it: the
     /// server hands the replaced place back in `other`.
     func testAPlaceReplacedDuringTheWriteIsStillOffered() async throws {

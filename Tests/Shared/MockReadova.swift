@@ -31,6 +31,7 @@ final class MockReadova: @unchecked Sendable {
     private var _writeFailure: Failure?
     private var _listFailure: Failure?
     private var _delay: TimeInterval = 0
+    private var _losesWriteAnswer = false
     private var _clock: () -> Date = Date.init
     private var _tokenIsValid = true
     private var _codes: Set<String> = []
@@ -62,6 +63,11 @@ final class MockReadova: @unchecked Sendable {
     var listFailure: Failure? {
         get { locked { _listFailure } }
         set { locked { _listFailure = newValue } }
+    }
+    /// Stores the PUT, but the answer never arrives.
+    var losesWriteAnswer: Bool {
+        get { locked { _losesWriteAnswer } }
+        set { locked { _losesWriteAnswer = newValue } }
     }
     var delay: TimeInterval {
         get { locked { _delay } }
@@ -196,7 +202,7 @@ final class MockReadova: @unchecked Sendable {
                 reply = route(method, path, head, json)
             }
             _requests.append(Request(method: method, path: path, body: json, status: reply?.status ?? 0))
-            return reply
+            return method == "PUT" && _losesWriteAnswer ? nil : reply
         }
         guard let reply else { return }
         var text = "HTTP/1.1 \(reply.status) X\r\nContent-Length: \(reply.body.count)\r\nConnection: close\r\n"
