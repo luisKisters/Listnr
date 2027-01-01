@@ -80,6 +80,8 @@ final class AudioPlayerEngine: NSObject, PlayerEngine, ObservableObject {
                     self.pause()
                     self.resumeAfterInterruption = wasPlaying
                 } else if type == .ended {
+                    // A sleep timer that ran out during the call wins.
+                    self.fireSleepIfDue()
                     if self.resumeAfterInterruption, options.contains(.shouldResume) { self.play() }
                     self.resumeAfterInterruption = false
                 }
