@@ -12,7 +12,7 @@ ios
 
 ## Stack
 
-Native Swift 6 + SwiftUI, iOS 17+. Confirmed choices in docs/ARCHITECTURE.md: AVFoundation playback, SwiftData storage (CloudKit-ready), Vision OCR, own fuzzy-match module, ZIPFoundation + SwiftSoup for EPUB text. No backend of our own; everything on-device. The one exception is optional: a Readova server the user hosts (see Reading sync). The mockups/ set in this repo is a design artifact only, not the product stack.
+Native Swift 6 + SwiftUI, iOS 26+. Confirmed choices in docs/ARCHITECTURE.md: AVFoundation playback, SwiftData storage (CloudKit-ready), Vision OCR, own fuzzy-match module, ZIPFoundation + SwiftSoup for EPUB text. No backend of our own; everything on-device. The one exception is optional: a Readova server the user hosts (see Reading sync). The mockups/ set in this repo is a design artifact only, not the product stack.
 
 ## Users
 
@@ -67,7 +67,7 @@ Four bottom tabs: **Library · Audiobook · Reader · Scan**.
 - Coupling: when an ebook and an audiobook are paired they are one title with one position — opening either tab for it continues at the shared position; progress written in one is reflected in the other. Unpaired titles only appear in the tab of their format.
 - Scan tab = scan-to-sync.
 - Player is NOT Audible's "Listen / Read & Listen" segment at the top; read-along lives later as an option in the player's bottom utility row / via the Reader tab.
-- V0 mock rule: features not built (Reader, Scan, read-along, sync) show an "Under construction" screen; every control that exists must work — no dead buttons.
+- V0 mock rule: features not built (Reader, read-along) show an "Under construction" screen; every control that exists must work — no dead buttons.
 
 ### MVP (confirmed scope)
 1. Audiobook player: M4B chapters, MP3, multi-file books; background audio; lock-screen controls; speed control; sleep timer optional.
