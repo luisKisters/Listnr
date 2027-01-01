@@ -628,10 +628,11 @@ final class PositionSyncTests: XCTestCase {
 
     func testDisconnectingWhileConnectingStaysDisconnected() async {
         mock.offer(code: "K7QM-4XRD")
+        let address = mock.address
         for credential in [mock.token, "K7QM-4XRD"] {
             let sync = makeSync(makeStore())
             mock.delay = 0.3
-            async let connecting = sync.connect(address: mock.address, credential: credential)
+            async let connecting = sync.connect(address: address, credential: credential)
             try? await Task.sleep(for: .milliseconds(100))
             sync.disconnect()
             _ = await connecting
