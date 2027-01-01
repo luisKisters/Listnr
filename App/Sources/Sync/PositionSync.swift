@@ -11,6 +11,9 @@ struct BookLink: Codable, Equatable, Sendable {
     var byHand: Bool
     /// The newest server `ts` Listnr has dealt with; `base_ts` of the contract.
     var seen: Int?
+    /// The `ts` this phone wrote last, kept before the answer: a lost answer
+    /// must not make the phone's own place look like another device's.
+    var sent: Int?
     var offer: Offer?
     /// The server no longer has this book.
     var isGone = false
@@ -80,6 +83,9 @@ final class PositionSync: ObservableObject {
     private var blockedUntil: Date?
     private var running: Task<Void, Never>?
     private var runAgain = false
+    /// Goes up with every try to connect and with "Disconnect", so a late
+    /// answer cannot bring back what the user has ended.
+    private var attempt = 0
     private var lastQuestion: [String] = []
     private var transcript: (bookID: UUID, words: [TranscriptWord])?
 
@@ -115,14 +121,19 @@ final class PositionSync: ObservableObject {
     func connect(address: String, credential: String) async -> ReadovaError? {
         let typed = credential.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let base = ReadovaClient.address(from: address) else { return .address }
+        guard base.scheme == "https" || ReadovaClient.isHome(base.host ?? "") else { return .needsHTTPS }
+        attempt += 1
+        let mine = attempt
         do {
             if typed.lowercased().hasPrefix("rdv_") {
                 let fresh = ReadovaClient(base: base, token: typed, timeout: timeout)
                 _ = try await fresh.list()
+                guard mine == attempt else { return nil }
                 adopt(fresh)
             } else if let code = ReadovaClient.code(from: typed) {
                 let token = try await ReadovaClient.pair(
                     code: code, device: UIDevice.current.name, base: base, timeout: timeout)
+                guard mine == attempt else { return nil }
                 // The code is used up now, so the token is kept whatever
                 // happens to the first sync.
                 adopt(ReadovaClient(base: base, token: token, timeout: timeout))
@@ -137,7 +148,12 @@ final class PositionSync: ObservableObject {
     }
 
     private func adopt(_ fresh: ReadovaClient) {
-        if state.server != fresh.base { state = State() }
+        if state.server != fresh.base {
+            state = State()
+            suggestions = [:]
+            target = nil
+            lastQuestion = []
+        }
         state.server = fresh.base
         keychain.write(fresh.token)
         client = fresh
@@ -159,6 +175,7 @@ final class PositionSync: ObservableObject {
 
     /// Forgets the token. The links wait for the same server to come back.
     func disconnect() {
+        attempt += 1
         client = nil
         keychain.write(nil)
         status = .off
@@ -221,8 +238,10 @@ final class PositionSync: ObservableObject {
     /// The user went there: the audio now stands where the reader stood then.
     func accepted(_ bookID: UUID, from old: TimeInterval, to time: TimeInterval) {
         guard let offer = state.links[bookID]?.offer, let book = book(bookID) else { return }
-        // Overwritten on the server meanwhile: then this is a new decision.
-        let isNewest = offer.position.ts >= state.links[bookID]?.seen ?? 0
+        // Overwritten on the server meanwhile, or about to be: then this is a
+        // new decision.
+        let newest = max(state.links[bookID]?.seen ?? 0, book.positionAt.map(serverSeconds) ?? 0)
+        let isNewest = offer.position.ts >= newest
         store.updatePosition(
             bookID: bookID, position: time, speed: book.speed,
             at: isNewest ? phoneDate(offer.position.ts) : store.now())
@@ -311,6 +330,7 @@ final class PositionSync: ObservableObject {
             let listing = try await client.list(etag: state.books.isEmpty ? nil : state.etag)
             guard isCurrent(client) else { return }
             take(listing)
+            endFuture()
             await match(with: client)
             guard isCurrent(client) else { return }
             readOffers()
@@ -374,7 +394,8 @@ final class PositionSync: ObservableObject {
         let taken = Set(state.links.values.map(\.remoteID))
         let free = state.books.filter { !taken.contains($0.id) }
         // The same books as last time give the same answer.
-        let question = open.map { "\($0.id)\($0.title)\($0.author)" } + free.map { "\($0.id)\($0.title)" }
+        let question = open.map { "\($0.id)\($0.title)\($0.author)\($0.isbn ?? "")" }
+            + free.map { "\($0.id)\($0.title)\($0.author)\($0.isbn13 ?? "")" }
         guard question != lastQuestion else { return }
         let verdicts = await Task.detached {
             let candidates = free.map(BookMatcher.Candidate.init)
@@ -419,6 +440,10 @@ final class PositionSync: ObservableObject {
 
     private func consider(_ remote: RemotePosition, for bookID: UUID) {
         guard let link = state.links[bookID], remote.ts > link.seen ?? 0 else { return }
+        if remote.ts == link.sent {
+            state.links[bookID]?.seen = remote.ts
+            return
+        }
         let own = book(bookID)?.positionAt.map(serverSeconds) ?? 0
         let bothMoved = link.seen.map { own > $0 } ?? false
         state.links[bookID]?.seen = remote.ts
@@ -438,9 +463,13 @@ final class PositionSync: ObservableObject {
         guard ts > held ?? 0 else { return }
 
         let words = await words(of: bookID)
+        // Unlinked or disconnected while the transcript was read.
+        guard isCurrent(client), state.links[bookID]?.remoteID == link.remoteID else { return }
         let write = PositionMapper.write(
             position: book.position, chapters: book.chapters, duration: book.duration,
             words: words, ts: ts, baseTs: link.seen)
+        state.links[bookID]?.sent = ts
+        save()
         do {
             let reply = try await client.write(write, bookID: link.remoteID)
             guard isCurrent(client), state.links[bookID]?.remoteID == link.remoteID else { return }
@@ -456,6 +485,7 @@ final class PositionSync: ObservableObject {
                 consider(newer, for: bookID)
             }
         } catch ReadovaError.bookGone {
+            guard isCurrent(client), state.links[bookID]?.remoteID == link.remoteID else { return }
             state.links[bookID]?.isGone = true
         }
     }
@@ -503,6 +533,16 @@ final class PositionSync: ObservableObject {
     private func serverSeconds(_ date: Date) -> Int {
         let now = store.now().addingTimeInterval(state.clockOffset)
         return Int(min(date.addingTimeInterval(state.clockOffset), now).timeIntervalSince1970)
+    }
+
+    /// A place from a time when this phone's clock was ahead counts as of now,
+    /// once. Otherwise it would be news again at every sync.
+    private func endFuture() {
+        let now = store.now()
+        for id in state.links.keys {
+            guard let book = book(id), let at = book.positionAt, at > now else { continue }
+            store.updatePosition(bookID: id, position: book.position, speed: book.speed, at: now)
+        }
     }
 
     private func phoneDate(_ ts: Int) -> Date {

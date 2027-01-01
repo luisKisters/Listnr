@@ -67,12 +67,14 @@ enum PageMatcher {
             }
         }
 
-        var confidence = Double(bestWeight) / Double(needle.count - shingleSize + 1)
+        let shingles = Double(needle.count - shingleSize + 1)
+        var confidence = Double(bestWeight) / shingles
         if let near {
             let equals = clusters.filter { Double(weight(of: $0, votes: votes)) >= 0.9 * Double(bestWeight) }
             best = equals.min {
                 abs(transcript[$0[0]].start - near) < abs(transcript[$1[0]].start - near)
             } ?? best
+            confidence = Double(weight(of: best, votes: votes)) / shingles
         } else {
             confidence *= Double(bestWeight) / Double(hits)
         }

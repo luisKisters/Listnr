@@ -61,6 +61,14 @@ final class BookMatcherTests: XCTestCase {
             ("Verbrechen", "Ferdinand von Schirach", "Schuld: Stories", ["Ferdinand von Schirach"], .none),
             // one file of a split audiobook: ask
             ("Der Schwarm, Teil 1", "Frank Schätzing", "Der Schwarm", ["Frank Schätzing"], .unsure),
+            // a series alone is no volume: ask, but not when the title comes first
+            ("Der Herr der Ringe (Ungekürzt)", "J.R.R. Tolkien",
+             "Der Herr der Ringe: Die zwei Türme (Band 2)", ["J.R.R. Tolkien"], .unsure),
+            ("Mistborn", "Brandon Sanderson",
+             "Mistborn: The Well of Ascension (Mistborn, 2)", ["Brandon Sanderson"], .unsure),
+            ("Das Känguru-Manifest", "Marc-Uwe Kling",
+             "Das Känguru-Manifest (Die Känguru-Werke 2)", ["Marc-Uwe Kling"], .sure),
+            ("The Best Short Stories of 2021", "Ed Smith", "The Best Short Stories of 2022", ["Ed Smith"], .unsure),
             // numbers that are the title
             ("1984", "George Orwell", "1984", ["George Orwell"], .sure),
             ("Catch-22", "Joseph Heller", "Catch 22", ["Joseph Heller"], .sure),
@@ -137,6 +145,13 @@ final class BookMatcherTests: XCTestCase {
         XCTAssertEqual(verdict("Der Marsianer", "Andy Weir", isbn: "978-0-553-41802-6", books), .sure(1))
         XCTAssertEqual(verdict("Der Marsianer", "Andy Weir", isbn: "9780553418027", books), .sure(2),
                        "a wrong check digit is no ISBN")
+    }
+
+    func testASharedISBNDoesNotJoinTwoVolumes() {
+        let isbn = "9780553418026"
+        let second = remote(2, "Der Herr der Ringe, Teil 2", ["J. R. R. Tolkien"], isbn: isbn)
+        XCTAssertEqual(verdict("Der Herr der Ringe, Teil 1", "J. R. R. Tolkien", isbn: isbn, [second]), .none)
+        XCTAssertEqual(verdict("Der Herr der Ringe, Teil 2", "J. R. R. Tolkien", isbn: isbn, [second]), .sure(2))
     }
 
     func testISBNForms() {

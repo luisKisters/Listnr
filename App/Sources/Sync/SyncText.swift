@@ -29,7 +29,10 @@ enum SyncText {
         }
     }
 
-    static func percent(_ fraction: Double) -> String { "\(Int((fraction * 100).rounded())) %" }
+    /// The number comes from a server, so it is never trusted to be 0 to 1.
+    static func percent(_ fraction: Double) -> String {
+        "\(Int((min(max(fraction, 0), 1) * 100).rounded())) %"
+    }
 
     static func ago(_ date: Date, now: Date) -> String {
         let minutes = Int(now.timeIntervalSince(date) / 60)

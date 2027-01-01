@@ -10,7 +10,8 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 DERIVED="${1:?usage: scripts/walkthrough.sh <derivedDataPath>}"
 : "${LISTNR_READOVA_URL:?}" "${LISTNR_READOVA_TOKEN:?}" "${LISTNR_READOVA_CODE:?}"
 OUT=artifacts/readova-sync
-RAW="$(mktemp -d)/raw.mp4"
+TEMP="$(mktemp -d)"
+RAW="$TEMP/raw.mp4"
 mkdir -p "$OUT"
 
 DEST_ID=$(xcrun simctl list devices | grep "iPhone 17 Pro (" | head -1 | grep -oE '[A-F0-9-]{36}')
@@ -25,7 +26,7 @@ TEST_RUNNER_LISTNR_READOVA_TOKEN="$LISTNR_READOVA_TOKEN" \
 TEST_RUNNER_LISTNR_READOVA_CODE="$LISTNR_READOVA_CODE" xcodebuild test-without-building \
   -project Listnr.xcodeproj -scheme Listnr -destination "id=$DEST_ID" \
   -derivedDataPath "$DERIVED" -packageAuthorizationProvider netrc -parallel-testing-enabled NO \
-  -only-testing:ListnrUITests/LiveReadovaUITests > /tmp/listnr-walkthrough.log 2>&1 && RESULT=0 || RESULT=$?
+  -only-testing:ListnrUITests/LiveReadovaUITests > "$TEMP/test.log" 2>&1 && RESULT=0 || RESULT=$?
 kill -INT "$RECORDER"
 wait "$RECORDER" || true
 xcrun simctl status_bar "$DEST_ID" clear
@@ -34,5 +35,5 @@ xcrun simctl status_bar "$DEST_ID" clear
 # last seconds given in START and LENGTH, everything by default.
 ffmpeg -v error -y -ss "${START:-0}" -i "$RAW" ${LENGTH:+-t "$LENGTH"} -an \
   -vf "scale=-2:1280,fps=30" -c:v libx264 -crf 24 -pix_fmt yuv420p -movflags +faststart "$OUT/walkthrough.mp4"
-echo "[walkthrough] exit $RESULT, $(ffprobe -v error -show_entries format=duration -of csv=p=0 "$OUT/walkthrough.mp4") s, raw: $RAW"
+echo "[walkthrough] exit $RESULT, $(ffprobe -v error -show_entries format=duration -of csv=p=0 "$OUT/walkthrough.mp4") s, raw film and log: $TEMP"
 exit "$RESULT"

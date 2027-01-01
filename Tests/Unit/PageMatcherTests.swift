@@ -80,6 +80,17 @@ final class PageMatcherTests: XCTestCase {
                 transcript: makeTranscript(["a", "b", "c"])))
     }
 
+    /// The occurrence near the expected time wins only with its own words.
+    func testTheNearOccurrenceHasToPassOnItsOwn() {
+        let page = (1...40).map(token)
+        let filler = (100..<160).map(token)
+        let transcript = makeTranscript(Array(page.prefix(19)) + filler + Array(page.prefix(18)))
+        let ocr = page.joined(separator: " ")
+
+        XCTAssertNotNil(PageMatcher.match(ocr: ocr, transcript: transcript, near: 0), "15 of 36")
+        XCTAssertNil(PageMatcher.match(ocr: ocr, transcript: transcript, near: 40), "14 of 36")
+    }
+
     func testRepeatedPassageReturnsTheHigherVotedClusterWithLoweredConfidence() throws {
         let fillerA = (0..<90).map { "links\(token($0))" }
         let passage = (0..<30).map { "mitte\(token($0))" }
